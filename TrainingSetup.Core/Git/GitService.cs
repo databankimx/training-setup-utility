@@ -112,6 +112,25 @@ public sealed class GitService
     }
 
     /// <summary>
+    /// Confirms that a branch exists on origin. Throws a branch-not-found setup error when it does not.
+    /// </summary>
+    /// <param name="url">The clone URL.</param>
+    /// <param name="branch">The branch the learner selected.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <exception cref="Databank.Models.DatabankException">
+    /// origin does not have the branch, or git could not reach the remote repository.
+    /// </exception>
+    public async Task EnsureRemoteBranchAsync(string url, string branch, CancellationToken cancellationToken = default)
+    {
+        if (!await RemoteBranchExistsAsync(url, branch, cancellationToken))
+        {
+            throw SetupExceptionFactory.Create(
+                SetupErrorCode.BranchNotFound,
+                $"Branch '{branch}' was not found on origin. Choose the repository's default branch instead.");
+        }
+    }
+
+    /// <summary>
     /// Clones a repository at a branch.
     /// </summary>
     /// <param name="url">The clone URL.</param>

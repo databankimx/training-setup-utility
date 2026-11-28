@@ -204,6 +204,37 @@ public class GitServiceTests
     }
 
     /// <summary>
+    /// Verifies that a branch missing from origin throws the branch-not-found code.
+    /// </summary>
+    [Test]
+    public void EnsureRemoteBranchAsync_BranchMissing_ThrowsBranchNotFound()
+    {
+        var runner = new FakeProcessRunner();
+        runner.Reply($"ls-remote --heads {Origin} refs/heads/nope", 0, string.Empty);
+        var git = new GitService(runner);
+
+        var exception = Assert.ThrowsAsync<Databank.Models.DatabankException>(
+            () => git.EnsureRemoteBranchAsync(Origin, "nope"));
+
+        Assert.That(exception!.Data[SetupExceptionFactory.DataKey], Is.EqualTo("BranchNotFound"));
+    }
+
+    /// <summary>
+    /// Verifies that a branch present on origin passes the check without throwing.
+    /// </summary>
+    [Test]
+    public async Task EnsureRemoteBranchAsync_BranchPresent_Completes()
+    {
+        var runner = new FakeProcessRunner();
+        runner.Reply($"ls-remote --heads {Origin} refs/heads/dev", 0, "abc123\trefs/heads/dev\n");
+        var git = new GitService(runner);
+
+        await git.EnsureRemoteBranchAsync(Origin, "dev");
+
+        Assert.That(runner.Requests, Has.Count.EqualTo(1));
+    }
+
+    /// <summary>
     /// Verifies that the clone command uses the branch, the URL, and the folder, with no interactive prompts.
     /// </summary>
     [Test]

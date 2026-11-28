@@ -55,6 +55,12 @@ public enum SetupErrorCode
     RepositoryStateConflict,
 
     /// <summary>
+    /// The selected branch does not exist on origin.
+    /// The window offers the repository's default branch instead.
+    /// </summary>
+    BranchNotFound,
+
+    /// <summary>
     /// The user declined the UAC prompt, or the account has no administrator rights.
     /// </summary>
     ElevationDenied,
