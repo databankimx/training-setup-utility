@@ -29,25 +29,52 @@ public sealed class RepositorySyncService
     #region Public Methods
     /// <summary>
     /// Clones or updates a tutorial repository so the folder is on the selected branch and matches origin.
+    /// When the selected branch is missing on origin, the default branch is used if the learner agrees.
     /// </summary>
     /// <param name="url">The clone URL from setup.json.</param>
     /// <param name="branch">The branch the learner selected.</param>
     /// <param name="folder">The full path of the tutorial folder.</param>
+    /// <param name="defaultBranch">The repository's default branch, offered when the selected branch is missing. Null offers nothing.</param>
+    /// <param name="confirmDefaultBranch">
+    /// Asks the learner whether to use the default branch instead. It receives the default branch name and returns
+    /// <see langword="true"/> to use it. Null means the learner is not asked.
+    /// </param>
     /// <param name="cancellationToken">Cancels the sync.</param>
+    /// <returns>The branch that the folder was synced to.</returns>
     /// <exception cref="Databank.Models.DatabankException">
-    /// The branch is missing on origin, the local copy must be fixed first, or a git command failed.
+    /// The branch is missing on origin and the default branch was not used, the local copy must be fixed first, or a git command failed.
     /// </exception>
-    public async Task SyncAsync(string url, string branch, string folder, CancellationToken cancellationToken = default)
+    public async Task<string> SyncAsync(
+        string url,
+        string branch,
+        string folder,
+        string? defaultBranch = null,
+        Func<string, Task<bool>>? confirmDefaultBranch = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(url);
         ArgumentException.ThrowIfNullOrWhiteSpace(branch);
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
 
-        await _git.EnsureRemoteBranchAsync(url, branch, cancellationToken);
+        var selected = branch;
+        if (!await _git.RemoteBranchExistsAsync(url, branch, cancellationToken))
+        {
+            var canOfferDefault = defaultBranch is not null
+                && confirmDefaultBranch is not null
+                && defaultBranch != branch
+                && await _git.RemoteBranchExistsAsync(url, defaultBranch, cancellationToken);
+
+            if (!canOfferDefault || !await confirmDefaultBranch!(defaultBranch!))
+            {
+                throw GitService.BranchNotFoundError(branch);
+            }
+
+            selected = defaultBranch!;
+        }
 
         // Check the folder before fetching, so a clone that is not ours is never fetched into.
         var state = await _git.ReadStateAsync(folder, cancellationToken);
-        RepositorySyncPlanner.Plan(state, url, branch);
+        RepositorySyncPlanner.Plan(state, url, selected);
 
         if (state.IsGitRepository)
         {
@@ -56,18 +83,20 @@ public sealed class RepositorySyncService
             state = await _git.ReadStateAsync(folder, cancellationToken);
         }
 
-        switch (RepositorySyncPlanner.Plan(state, url, branch))
+        switch (RepositorySyncPlanner.Plan(state, url, selected))
         {
             case RepositorySyncAction.Clone:
-                await _git.CloneAsync(url, branch, folder, cancellationToken);
+                await _git.CloneAsync(url, selected, folder, cancellationToken);
                 break;
             case RepositorySyncAction.FastForward:
-                await _git.FastForwardAsync(folder, branch, cancellationToken);
+                await _git.FastForwardAsync(folder, selected, cancellationToken);
                 break;
             case RepositorySyncAction.SwitchBranch:
-                await _git.SwitchBranchAsync(folder, branch, cancellationToken);
+                await _git.SwitchBranchAsync(folder, selected, cancellationToken);
                 break;
         }
+
+        return selected;
     }
     #endregion
 }

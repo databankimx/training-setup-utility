@@ -116,6 +116,55 @@ public class RepositorySyncServiceTests
         Assert.That(exception!.Data[SetupExceptionFactory.DataKey], Is.EqualTo("RepositoryStateConflict"));
         Assert.That(Commands(runner), Does.Not.Contain("fetch origin --prune"));
     }
+
+    /// <summary>
+    /// Verifies that when the learner accepts the default branch, the folder is synced to it and the answer is reported.
+    /// </summary>
+    [Test]
+    public async Task SyncAsync_BranchMissing_LearnerAcceptsDefault_SyncsDefaultBranch()
+    {
+        var runner = CleanClone();
+        runner.Reply("ls-remote --heads " + Origin + " refs/heads/nope", 0, string.Empty);
+        var sync = new RepositorySyncService(new GitService(runner));
+        string? asked = null;
+
+        var used = await sync.SyncAsync(
+            Origin,
+            "nope",
+            _folder,
+            "main",
+            name =>
+            {
+                asked = name;
+                return Task.FromResult(true);
+            });
+
+        Assert.That(asked, Is.EqualTo("main"));
+        Assert.That(used, Is.EqualTo("main"));
+        Assert.That(Commands(runner), Does.Contain("merge --ff-only origin/main"));
+    }
+
+    /// <summary>
+    /// Verifies that when the learner declines the default branch, the missing branch is still reported and nothing is fetched.
+    /// </summary>
+    [Test]
+    public void SyncAsync_BranchMissing_LearnerDeclines_ThrowsBranchNotFound()
+    {
+        var runner = CleanClone();
+        runner.Reply("ls-remote --heads " + Origin + " refs/heads/nope", 0, string.Empty);
+        var sync = new RepositorySyncService(new GitService(runner));
+
+        var exception = Assert.ThrowsAsync<Databank.Models.DatabankException>(
+            () => sync.SyncAsync(
+                Origin,
+                "nope",
+                _folder,
+                "main",
+                _ => Task.FromResult(false)));
+
+        Assert.That(exception!.Data[SetupExceptionFactory.DataKey], Is.EqualTo("BranchNotFound"));
+        Assert.That(Commands(runner), Does.Not.Contain("fetch origin --prune"));
+    }
     #endregion
 
     #region Private Methods

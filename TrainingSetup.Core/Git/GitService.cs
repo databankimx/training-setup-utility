@@ -124,11 +124,19 @@ public sealed class GitService
     {
         if (!await RemoteBranchExistsAsync(url, branch, cancellationToken))
         {
-            throw SetupExceptionFactory.Create(
-                SetupErrorCode.BranchNotFound,
-                $"Branch '{branch}' was not found on origin. Choose the repository's default branch instead.");
+            throw BranchNotFoundError(branch);
         }
     }
+
+    /// <summary>
+    /// Creates the error for a branch that origin does not have. The message tells the learner to choose the default branch.
+    /// </summary>
+    /// <param name="branch">The branch that was not found.</param>
+    /// <returns>The branch-not-found setup error.</returns>
+    internal static Databank.Models.DatabankException BranchNotFoundError(string branch) =>
+        SetupExceptionFactory.Create(
+            SetupErrorCode.BranchNotFound,
+            $"Branch '{branch}' was not found on origin. Choose the repository's default branch instead.");
 
     /// <summary>
     /// Clones a repository at a branch.
