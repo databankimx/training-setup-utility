@@ -170,6 +170,7 @@ public partial class MainWindow : Window
 
         _setupRunning = true;
         UpdateSetupButton();
+        SetControlsEnabled(false);
         OutputBox.Clear();
 
         try
@@ -203,6 +204,7 @@ public partial class MainWindow : Window
         {
             SetupLog.Stop();
             _setupRunning = false;
+            SetControlsEnabled(true);
             UpdateSetupButton();
         }
     }
@@ -237,6 +239,7 @@ public partial class MainWindow : Window
     private async Task LoadBranchesAsync()
     {
         var repository = TutorialsComboBox.SelectedItem as GitHubRepository;
+        OutputBox.Clear();
         BranchComboBox.ItemsSource = null;
         BranchComboBox.IsEnabled = false;
         UpdateBranchWarning();
@@ -303,6 +306,17 @@ public partial class MainWindow : Window
             && _baseDirectoryValid
             && TutorialsComboBox.SelectedItem is GitHubRepository
             && BranchComboBox.SelectedItem is string;
+    }
+
+    // Enables or disables every control the learner can use. The branch list stays disabled while it has no branches.
+    private void SetControlsEnabled(bool enabled)
+    {
+        TutorialsComboBox.IsEnabled = enabled;
+        RefreshButton.IsEnabled = enabled;
+        BrowseButton.IsEnabled = enabled;
+        BaseDirectoryBox.IsEnabled = enabled;
+        ThemeToggle.IsEnabled = enabled;
+        BranchComboBox.IsEnabled = enabled && BranchComboBox.Items.Count > 0;
     }
 
     // Installs Git with winget when it is missing, then refreshes PATH so this process can find it.
