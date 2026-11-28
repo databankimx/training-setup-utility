@@ -15,4 +15,10 @@
     <ProjectReference Include="..\TrainingSetup.Core\TrainingSetup.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="serilog.json">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
 </Project>

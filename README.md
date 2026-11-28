@@ -13,6 +13,7 @@ The WPF desktop application. Learners run this project.
 * **App.xaml.cs**: The code-behind for `App`. It holds nothing yet, and exists so the XAML can compile.
 * **MainWindow.xaml**: The main window layout. It is a placeholder until the tutorial list is built.
 * **MainWindow.xaml.cs**: The code-behind for `MainWindow`. It creates the window's controls.
+* **serilog.json**: The logging settings for the app. It sets the minimum level and one File sink. Each setup run replaces that sink's path with its own log file, so the path here is only a placeholder. It is copied to the output folder on every build.
 
 ### TrainingSetup.Core
 
