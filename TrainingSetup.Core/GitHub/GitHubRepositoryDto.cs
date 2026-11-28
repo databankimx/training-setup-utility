@@ -34,8 +34,14 @@ internal sealed class GitHubRepositoryDto
     public bool IsTemplate { get; init; }
 
     /// <summary>
+    /// The branch GitHub uses by default.
+    /// </summary>
+    [JsonPropertyName("default_branch")]
+    public string DefaultBranch { get; init; } = string.Empty;
+
+    /// <summary>
     /// Converts this response item to the model the app uses.
     /// </summary>
     /// <returns>The repository model.</returns>
-    public GitHubRepository ToModel() => new(Name, IsPrivate, IsArchived, IsTemplate);
+    public GitHubRepository ToModel() => new(Name, IsPrivate, IsArchived, IsTemplate, DefaultBranch);
 }

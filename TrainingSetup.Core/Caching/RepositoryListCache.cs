@@ -87,7 +87,10 @@ public sealed class RepositoryListCache
             }
 
             var file = JsonSerializer.Deserialize<CacheFile>(File.ReadAllText(Path), JsonOptions);
-            if (file is null || now - file.SavedAt > (maxAge ?? DefaultMaxAge))
+            // A list saved before default branches were stored has none, so it is fetched again.
+            if (file is null
+                || now - file.SavedAt > (maxAge ?? DefaultMaxAge)
+                || file.Repositories.Any(repository => string.IsNullOrEmpty(repository.DefaultBranch)))
             {
                 return null;
             }

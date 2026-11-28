@@ -18,7 +18,7 @@ public class RepositoryFilterTests
     [Test]
     public void IsTutorialCandidate_AcceptsPublicActiveRepository()
     {
-        var repository = new GitHubRepository("training-typescript", IsPrivate: false, IsArchived: false, IsTemplate: false);
+        var repository = new GitHubRepository("training-typescript", IsPrivate: false, IsArchived: false, IsTemplate: false, DefaultBranch: "main");
 
         Assert.That(RepositoryFilter.IsTutorialCandidate(repository), Is.True);
     }
@@ -31,7 +31,7 @@ public class RepositoryFilterTests
     [TestCase(false, false, true)]
     public void IsTutorialCandidate_RejectsPrivateArchivedOrTemplate(bool isPrivate, bool isArchived, bool isTemplate)
     {
-        var repository = new GitHubRepository("training-example", isPrivate, isArchived, isTemplate);
+        var repository = new GitHubRepository("training-example", isPrivate, isArchived, isTemplate, "main");
 
         Assert.That(RepositoryFilter.IsTutorialCandidate(repository), Is.False);
     }
@@ -42,7 +42,7 @@ public class RepositoryFilterTests
     [Test]
     public void IsTutorialCandidate_RejectsUtilityRepository()
     {
-        var repository = new GitHubRepository("Training-Setup-Utility", IsPrivate: false, IsArchived: false, IsTemplate: false);
+        var repository = new GitHubRepository("Training-Setup-Utility", IsPrivate: false, IsArchived: false, IsTemplate: false, DefaultBranch: "main");
 
         Assert.That(RepositoryFilter.IsTutorialCandidate(repository), Is.False);
     }

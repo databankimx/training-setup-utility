@@ -56,7 +56,7 @@ public class RepositoryListCacheTests
     public void TryLoad_ReturnsFreshList()
     {
         var cache = new RepositoryListCache(CachePath());
-        cache.Save(new[] { new GitHubRepository("training-typescript", false, false, false) }, SavedAt);
+        cache.Save(new[] { new GitHubRepository("training-typescript", false, false, false, "main") }, SavedAt);
 
         var loaded = cache.TryLoad(SavedAt.AddHours(1));
 
@@ -72,9 +72,24 @@ public class RepositoryListCacheTests
     public void TryLoad_IgnoresStaleList()
     {
         var cache = new RepositoryListCache(CachePath());
-        cache.Save(new[] { new GitHubRepository("training-typescript", false, false, false) }, SavedAt);
+        cache.Save(new[] { new GitHubRepository("training-typescript", false, false, false, "main") }, SavedAt);
 
         Assert.That(cache.TryLoad(SavedAt.AddHours(25)), Is.Null);
+    }
+
+    /// <summary>
+    /// Verifies that a list saved before default branches were stored is ignored, so it is fetched again.
+    /// </summary>
+    [Test]
+    public void TryLoad_ListWithoutDefaultBranch_IsIgnored()
+    {
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(
+            CachePath(),
+            "{\"SavedAt\":\"2026-11-28T12:00:00+00:00\",\"Repositories\":[{\"Name\":\"training-typescript\",\"IsPrivate\":false,\"IsArchived\":false,\"IsTemplate\":false}]}");
+        var cache = new RepositoryListCache(CachePath());
+
+        Assert.That(cache.TryLoad(SavedAt.AddHours(1)), Is.Null);
     }
 
     /// <summary>

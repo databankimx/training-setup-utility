@@ -60,6 +60,21 @@ public class GitHubClientTests
     }
 
     /// <summary>
+    /// Verifies that the default branch from the response is carried into the model.
+    /// </summary>
+    [Test]
+    public async Task GetOrganizationRepositoriesAsync_MapsDefaultBranch()
+    {
+        var handler = new FakeHandler();
+        handler.Add(RepoListUrl, HttpStatusCode.OK, "[" + RepoJson("x", defaultBranch: "trunk") + "]");
+        var client = new GitHubClient(new HttpClient(handler));
+
+        var repository = (await client.GetOrganizationRepositoriesAsync("databankimx")).Single();
+
+        Assert.That(repository.DefaultBranch, Is.EqualTo("trunk"));
+    }
+
+    /// <summary>
     /// Verifies that setup.json is read from the raw file address for the chosen branch.
     /// </summary>
     [Test]
@@ -128,10 +143,11 @@ public class GitHubClientTests
 
     #region Private Methods
     // Builds one repository object in the shape the GitHub API returns.
-    private static string RepoJson(string name, bool isPrivate = false, bool isArchived = false, bool isTemplate = false)
+    private static string RepoJson(string name, bool isPrivate = false, bool isArchived = false, bool isTemplate = false, string defaultBranch = "main")
     {
         return "{\"name\":\"" + name + "\",\"private\":" + Lower(isPrivate)
-            + ",\"archived\":" + Lower(isArchived) + ",\"is_template\":" + Lower(isTemplate) + "}";
+            + ",\"archived\":" + Lower(isArchived) + ",\"is_template\":" + Lower(isTemplate)
+            + ",\"default_branch\":\"" + defaultBranch + "\"}";
     }
 
     // Writes a boolean as the lowercase JSON literal.
