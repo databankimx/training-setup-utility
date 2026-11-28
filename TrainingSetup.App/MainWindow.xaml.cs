@@ -5,6 +5,8 @@ using System.Linq;
 using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
 using Databank.Extensions;
 using Databank.Models;
 using TrainingSetup.Core.Caching;
@@ -14,6 +16,7 @@ using TrainingSetup.Core.GitHub;
 using TrainingSetup.Core.Logging;
 using TrainingSetup.Core.Preflight;
 using TrainingSetup.Core.Processes;
+using TrainingSetup.Core.Reporting;
 using TrainingSetup.Core.Winget;
 #endregion
 
@@ -21,9 +24,9 @@ namespace TrainingSetup.App;
 
 /// <summary>
 /// The main window of the tutorial setup utility. It shows the list of tutorials, the base directory and branch for the chosen one,
-/// and runs the setup for it.
+/// and runs the setup for it. It also shows the progress of the run as it happens.
 /// </summary>
-public partial class MainWindow : Window
+public partial class MainWindow : Window, ISetupReporter
 {
     #region Constants
     // The organization whose public repositories are listed as tutorials.
@@ -52,6 +55,17 @@ public partial class MainWindow : Window
 
     // The address that tutorial repositories are cloned from. The owner and name are added to it.
     private const string RepositoryHost = "https://github.com/";
+
+    // The text shown when a run has finished.
+    private const string DoneText = "Done - Select another tutorial or close.";
+
+    // The colours of the output. They follow the scripts: stages in yellow, steps in grey, passing steps in green.
+    private static readonly Brush StageBrush = Solid(0xD7, 0xA1, 0x00);
+    private static readonly Brush StepBrush = Solid(0x9A, 0x9A, 0x9A);
+    private static readonly Brush OkBrush = Solid(0x3F, 0xA3, 0x4D);
+    private static readonly Brush DetailBrush = Solid(0x7A, 0x7A, 0x7A);
+    private static readonly Brush WarningBrush = Solid(0xD7, 0xA1, 0x00);
+    private static readonly Brush FailBrush = Solid(0xD9, 0x53, 0x4F);
     #endregion
 
     #region Fields
@@ -69,6 +83,9 @@ public partial class MainWindow : Window
 
     // Syncs the tutorial folder with its branch on origin.
     private readonly RepositorySyncService _sync;
+
+    // The problems and warnings of the current run, shown in the summary at the end.
+    private readonly List<(string Text, Brush Color)> _problems = new();
 
     // Whether the theme toggle has been set to the Windows setting. Until then, its change events are ignored.
     private bool _themeReady;
@@ -103,6 +120,67 @@ public partial class MainWindow : Window
         // Wired here rather than in the XAML. The starting text is set during InitializeComponent, before the report labels exist.
         BaseDirectoryBox.TextChanged += BaseDirectoryBox_TextChanged;
         UpdateBaseDirectoryReport();
+    }
+    #endregion
+
+    #region Public Methods
+    /// <summary>
+    /// Starts a stage of the run. The title is shown as a heading in the output.
+    /// </summary>
+    /// <param name="title">The stage title.</param>
+    public void Stage(string title)
+    {
+        title.Info();
+        Render(string.Empty, StepBrush);
+        Render(title, StageBrush);
+    }
+
+    /// <summary>
+    /// Shows a step that is starting.
+    /// </summary>
+    /// <param name="text">What the step is doing.</param>
+    public void Step(string text)
+    {
+        text.Info();
+        Render("   " + text + " ...", StepBrush);
+    }
+
+    /// <summary>
+    /// Shows a detail line. It appears only when Verbose is checked. It is always written to the log file.
+    /// </summary>
+    /// <param name="text">The detail line.</param>
+    public void Detail(string text)
+    {
+        text.Info();
+        if (VerboseCheckBox.IsChecked == true)
+        {
+            Render("      " + text, DetailBrush);
+        }
+    }
+
+    /// <summary>
+    /// Shows the result of a step. Failures and warnings are kept for the summary at the end of the run.
+    /// </summary>
+    /// <param name="name">The name of the step.</param>
+    /// <param name="status">The result: ok, skipped, warning, or failed.</param>
+    /// <param name="detail">More about the result. May be empty.</param>
+    public void Outcome(string name, string status, string detail)
+    {
+        var line = $"{name}: {status} {detail}".TrimEnd();
+        line.Info();
+
+        if (status == "failed")
+        {
+            _problems.Add(("   " + line, FailBrush));
+        }
+        else if (status == "warning")
+        {
+            _problems.Add(("   " + line, WarningBrush));
+        }
+        else
+        {
+            Render("   " + line, status == "skipped" ? DetailBrush : OkBrush);
+        }
     }
     #endregion
 
@@ -159,7 +237,7 @@ public partial class MainWindow : Window
         }
     }
 
-    // Sets up the chosen tutorial on the chosen branch, with a log file and live output.
+    // Sets up the chosen tutorial on the chosen branch, with a log file, colored progress, and a summary.
     private async void SetupButton_Click(object sender, RoutedEventArgs e)
     {
         var repository = (GitHubRepository)TutorialsComboBox.SelectedItem;
@@ -167,41 +245,45 @@ public partial class MainWindow : Window
         var baseDirectory = BaseDirectoryBox.Text.Trim();
         var folder = Path.Combine(baseDirectory, repository.Name);
         var url = $"{RepositoryHost}{Organization}/{repository.Name}.git";
+        string? logPath = null;
 
         _setupRunning = true;
+        _problems.Clear();
         UpdateSetupButton();
         SetControlsEnabled(false);
-        OutputBox.Clear();
+        OutputBox.Document.Blocks.Clear();
+        StatusText.Text = "Setting up...";
 
         try
         {
-            var logPath = SetupLog.Start(
+            logPath = SetupLog.Start(
                 Path.Combine(AppContext.BaseDirectory, LoggingSettingsFileName),
                 Path.Combine(baseDirectory, LogsFolderName),
                 repository.Name,
-                DateTimeOffset.Now,
-                AppendOutput);
-            StatusText.Text = $"Log file: {logPath}";
-
+                DateTimeOffset.Now);
             $"Setting up {repository.Name} on branch '{requested}' in {folder}.".Info();
+
+            Stage("Git");
             await EnsureGitAsync();
+
+            Stage("Repository");
             var used = await _sync.SyncAsync(
                 url,
                 requested,
                 folder,
                 repository.DefaultBranch,
-                name => ConfirmDefaultBranch(requested, name));
-
-            StatusText.Text = $"Set up {repository.Name} on branch '{used}' in {folder}.";
-            $"Set up {repository.Name} on branch '{used}'.".Info();
+                name => ConfirmDefaultBranch(requested, name),
+                this);
+            Outcome("Repository", "ok", $"branch '{used}' in {folder}");
         }
         catch (DatabankException ex)
         {
             ex.Message.Error();
-            StatusText.Text = ex.Message;
+            Outcome("Setup", "failed", ex.Message);
         }
         finally
         {
+            ShowSummary(logPath);
             SetupLog.Stop();
             _setupRunning = false;
             SetControlsEnabled(true);
@@ -239,7 +321,7 @@ public partial class MainWindow : Window
     private async Task LoadBranchesAsync()
     {
         var repository = TutorialsComboBox.SelectedItem as GitHubRepository;
-        OutputBox.Clear();
+        OutputBox.Document.Blocks.Clear();
         BranchComboBox.ItemsSource = null;
         BranchComboBox.IsEnabled = false;
         UpdateBranchWarning();
@@ -271,6 +353,83 @@ public partial class MainWindow : Window
         {
             StatusText.Text = ex.Message;
         }
+    }
+
+    // Installs Git with winget when it is missing, then refreshes PATH so this process can find it.
+    private async Task EnsureGitAsync()
+    {
+        if (await _git.IsInstalledAsync())
+        {
+            Outcome("Git", "ok", "already installed");
+            return;
+        }
+
+        Step("Installing Git with winget");
+        await new WingetInstaller(new ProcessRunner()).InstallAsync("Git.Git", SetupErrorCode.GitInstallFailed);
+        RefreshPath();
+
+        if (!await _git.IsInstalledAsync())
+        {
+            throw SetupExceptionFactory.Create(
+                SetupErrorCode.GitInstallFailed,
+                "Git was installed, but it is not on PATH yet. Close and reopen the utility, then try again.");
+        }
+
+        Outcome("Git", "ok", "installed with winget");
+    }
+
+    // Adds the machine and user PATH to this process, so a program installed just now can be found.
+    private static void RefreshPath()
+    {
+        var machine = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.Machine);
+        var user = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User);
+        var path = string.Join(";", new[] { machine, user }.Where(part => !string.IsNullOrEmpty(part)));
+        Environment.SetEnvironmentVariable("Path", path, EnvironmentVariableTarget.Process);
+    }
+
+    // Shows the summary of the run: the problems and warnings, the log file, and the Done line.
+    private void ShowSummary(string? logPath)
+    {
+        Stage("Summary");
+        if (_problems.Count == 0)
+        {
+            Render("   No problems.", OkBrush);
+        }
+        else
+        {
+            foreach (var (text, color) in _problems)
+            {
+                Render(text, color);
+            }
+        }
+
+        if (logPath is not null)
+        {
+            Render("   Log file: " + logPath, DetailBrush);
+        }
+
+        Render(string.Empty, StepBrush);
+        Render(DoneText, OkBrush);
+        StatusText.Text = DoneText;
+    }
+
+    // Adds one coloured line to the output.
+    private void Render(string text, Brush color)
+    {
+        OutputBox.Document.Blocks.Add(new Paragraph(new Run(text) { Foreground = color }) { Margin = new Thickness(0) });
+        OutputBox.ScrollToEnd();
+    }
+
+    // Enables or disables every control the learner can use. The branch list stays disabled while it has no branches.
+    private void SetControlsEnabled(bool enabled)
+    {
+        TutorialsComboBox.IsEnabled = enabled;
+        RefreshButton.IsEnabled = enabled;
+        BrowseButton.IsEnabled = enabled;
+        BaseDirectoryBox.IsEnabled = enabled;
+        ThemeToggle.IsEnabled = enabled;
+        VerboseCheckBox.IsEnabled = enabled;
+        BranchComboBox.IsEnabled = enabled && BranchComboBox.Items.Count > 0;
     }
 
     // Shows a warning when the chosen branch is not main.
@@ -308,49 +467,6 @@ public partial class MainWindow : Window
             && BranchComboBox.SelectedItem is string;
     }
 
-    // Enables or disables every control the learner can use. The branch list stays disabled while it has no branches.
-    private void SetControlsEnabled(bool enabled)
-    {
-        TutorialsComboBox.IsEnabled = enabled;
-        RefreshButton.IsEnabled = enabled;
-        BrowseButton.IsEnabled = enabled;
-        BaseDirectoryBox.IsEnabled = enabled;
-        ThemeToggle.IsEnabled = enabled;
-        BranchComboBox.IsEnabled = enabled && BranchComboBox.Items.Count > 0;
-    }
-
-    // Installs Git with winget when it is missing, then refreshes PATH so this process can find it.
-    private async Task EnsureGitAsync()
-    {
-        if (await _git.IsInstalledAsync())
-        {
-            return;
-        }
-
-        "Git is not installed. Installing Git with winget.".Info();
-        StatusText.Text = "Installing Git with winget...";
-        await new WingetInstaller(new ProcessRunner()).InstallAsync("Git.Git", SetupErrorCode.GitInstallFailed);
-        RefreshPath();
-
-        if (!await _git.IsInstalledAsync())
-        {
-            throw SetupExceptionFactory.Create(
-                SetupErrorCode.GitInstallFailed,
-                "Git was installed, but it is not on PATH yet. Close and reopen the utility, then try again.");
-        }
-
-        "Git is installed.".Info();
-    }
-
-    // Adds the machine and user PATH to this process, so a program installed just now can be found.
-    private static void RefreshPath()
-    {
-        var machine = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.Machine);
-        var user = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User);
-        var path = string.Join(";", new[] { machine, user }.Where(part => !string.IsNullOrEmpty(part)));
-        Environment.SetEnvironmentVariable("Path", path, EnvironmentVariableTarget.Process);
-    }
-
     // Asks the learner whether to use the default branch when the chosen branch is not on origin.
     private Task<bool> ConfirmDefaultBranch(string requested, string defaultBranch)
     {
@@ -361,16 +477,6 @@ public partial class MainWindow : Window
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
         return Task.FromResult(answer == MessageBoxResult.Yes);
-    }
-
-    // Adds one line to the output pane. Log messages can arrive from any thread, so the change is made on the window's thread.
-    private void AppendOutput(string line)
-    {
-        Dispatcher.BeginInvoke(new Action(() =>
-        {
-            OutputBox.AppendText(line + Environment.NewLine);
-            OutputBox.ScrollToEnd();
-        }));
     }
 
     // Returns the drive that holds the path, or null when the path has no drive.
@@ -431,6 +537,14 @@ public partial class MainWindow : Window
     {
         using var key = Registry.CurrentUser.OpenSubKey(PersonalizeKey);
         return key?.GetValue("AppsUseLightTheme") is int value && value == 1;
+    }
+
+    // Creates a frozen solid brush from its red, green, and blue values.
+    private static Brush Solid(byte red, byte green, byte blue)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(red, green, blue));
+        brush.Freeze();
+        return brush;
     }
 
     // Creates the HTTP client with the headers GitHub expects.

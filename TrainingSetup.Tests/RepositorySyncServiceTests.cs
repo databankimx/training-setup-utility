@@ -2,6 +2,7 @@
 using NUnit.Framework;
 using TrainingSetup.Core.Errors;
 using TrainingSetup.Core.Git;
+using TrainingSetup.Core.Reporting;
 #endregion
 
 namespace TrainingSetup.Tests;
@@ -165,9 +166,51 @@ public class RepositorySyncServiceTests
         Assert.That(exception!.Data[SetupExceptionFactory.DataKey], Is.EqualTo("BranchNotFound"));
         Assert.That(Commands(runner), Does.Not.Contain("fetch origin --prune"));
     }
+
+    /// <summary>
+    /// Verifies that the sync reports the clone step to the reporter.
+    /// </summary>
+    [Test]
+    public async Task SyncAsync_MissingFolder_ReportsCloneStep()
+    {
+        var runner = new FakeProcessRunner();
+        runner.Reply($"ls-remote --heads {Origin} refs/heads/main", 0, "abc123\trefs/heads/main\n");
+        var sync = new RepositorySyncService(new GitService(runner));
+        var reporter = new RecordingReporter();
+        var folder = Path.Combine(_root, "missing");
+
+        await sync.SyncAsync(Origin, "main", folder, reporter: reporter);
+
+        Assert.That(reporter.Steps, Does.Contain($"Cloning branch 'main' into {folder}"));
+    }
     #endregion
 
     #region Private Methods
+    // Records the steps the sync reports, so the tests can check them.
+    private sealed class RecordingReporter : ISetupReporter
+    {
+        // The step texts, in the order they were reported.
+        public List<string> Steps { get; } = new();
+
+        // Ignores stages, which these tests do not check.
+        public void Stage(string title)
+        {
+        }
+
+        // Records a step.
+        public void Step(string text) => Steps.Add(text);
+
+        // Ignores detail lines, which these tests do not check.
+        public void Detail(string text)
+        {
+        }
+
+        // Ignores outcomes, which these tests do not check.
+        public void Outcome(string name, string status, string detail)
+        {
+        }
+    }
+
     // Turns each recorded request into the single string the Reply calls match on.
     private static List<string> Commands(FakeProcessRunner runner) =>
         runner.Requests.Select(request => string.Join(" ", request.Arguments)).ToList();

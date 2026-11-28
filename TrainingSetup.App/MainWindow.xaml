@@ -121,23 +121,27 @@
 
             <TextBlock x:Name="ValidationText" Margin="0,8,0,0" TextWrapping="Wrap" />
 
-            <Button x:Name="SetupButton"
-                    Content="Set up tutorial"
-                    Padding="12,4"
-                    Margin="0,12,0,0"
-                    HorizontalAlignment="Left"
-                    IsEnabled="False"
-                    Click="SetupButton_Click" />
+            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                <Button x:Name="SetupButton"
+                        Content="Set up tutorial"
+                        Padding="12,4"
+                        IsEnabled="False"
+                        Click="SetupButton_Click" />
+                <CheckBox x:Name="VerboseCheckBox"
+                          Content="Verbose"
+                          Margin="16,0,0,0"
+                          VerticalAlignment="Center"
+                          ToolTip="Show the detailed messages that the scripts wrote to the log." />
+            </StackPanel>
         </StackPanel>
 
-        <!-- Live output from the setup run. The same lines go to the run's log file. -->
-        <TextBox x:Name="OutputBox"
-                 Grid.Row="2"
-                 Margin="0,12,0,8"
-                 IsReadOnly="True"
-                 TextWrapping="Wrap"
-                 VerticalScrollBarVisibility="Auto"
-                 FontFamily="Consolas" />
+        <!-- Output from the setup run, in colour. The same messages go to the run's log file. -->
+        <RichTextBox x:Name="OutputBox"
+                     Grid.Row="2"
+                     Margin="0,12,0,8"
+                     IsReadOnly="True"
+                     VerticalScrollBarVisibility="Auto"
+                     FontFamily="Consolas" />
 
         <TextBlock x:Name="StatusText"
                    Grid.Row="3"

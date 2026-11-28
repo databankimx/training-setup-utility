@@ -1,4 +1,5 @@
 #region Using Directives
+using TrainingSetup.Core.Reporting;
 #endregion
 
 namespace TrainingSetup.Core.Git;
@@ -39,6 +40,7 @@ public sealed class RepositorySyncService
     /// Asks the learner whether to use the default branch instead. It receives the default branch name and returns
     /// <see langword="true"/> to use it. Null means the learner is not asked.
     /// </param>
+    /// <param name="reporter">Receives the steps of the sync. Null reports nothing.</param>
     /// <param name="cancellationToken">Cancels the sync.</param>
     /// <returns>The branch that the folder was synced to.</returns>
     /// <exception cref="Databank.Models.DatabankException">
@@ -50,12 +52,14 @@ public sealed class RepositorySyncService
         string folder,
         string? defaultBranch = null,
         Func<string, Task<bool>>? confirmDefaultBranch = null,
+        ISetupReporter? reporter = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(url);
         ArgumentException.ThrowIfNullOrWhiteSpace(branch);
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
 
+        reporter?.Step($"Checking branch '{branch}' on origin");
         var selected = branch;
         if (!await _git.RemoteBranchExistsAsync(url, branch, cancellationToken))
         {
@@ -69,16 +73,19 @@ public sealed class RepositorySyncService
                 throw GitService.BranchNotFoundError(branch);
             }
 
+            reporter?.Step($"Branch '{branch}' is not on origin. Using the default branch '{defaultBranch}'");
             selected = defaultBranch!;
         }
 
         // Check the folder before fetching, so a clone that is not ours is never fetched into.
         var state = await _git.ReadStateAsync(folder, cancellationToken);
+        reporter?.Detail($"Folder: git repository {state.IsGitRepository}, branch {state.CurrentBranch ?? "none"}");
         RepositorySyncPlanner.Plan(state, url, selected);
 
         if (state.IsGitRepository)
         {
             // Fetch, then read again, so the local-commit check uses what origin has now.
+            reporter?.Step("Fetching from origin");
             await _git.FetchAsync(folder, cancellationToken);
             state = await _git.ReadStateAsync(folder, cancellationToken);
         }
@@ -86,12 +93,15 @@ public sealed class RepositorySyncService
         switch (RepositorySyncPlanner.Plan(state, url, selected))
         {
             case RepositorySyncAction.Clone:
+                reporter?.Step($"Cloning branch '{selected}' into {folder}");
                 await _git.CloneAsync(url, selected, folder, cancellationToken);
                 break;
             case RepositorySyncAction.FastForward:
+                reporter?.Step($"Updating branch '{selected}' to match origin");
                 await _git.FastForwardAsync(folder, selected, cancellationToken);
                 break;
             case RepositorySyncAction.SwitchBranch:
+                reporter?.Step($"Switching to branch '{selected}'");
                 await _git.SwitchBranchAsync(folder, selected, cancellationToken);
                 break;
         }
