@@ -5,16 +5,23 @@ using System.Linq;
 using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
+using Databank.Extensions;
 using Databank.Models;
 using TrainingSetup.Core.Caching;
+using TrainingSetup.Core.Errors;
+using TrainingSetup.Core.Git;
 using TrainingSetup.Core.GitHub;
+using TrainingSetup.Core.Logging;
 using TrainingSetup.Core.Preflight;
+using TrainingSetup.Core.Processes;
+using TrainingSetup.Core.Winget;
 #endregion
 
 namespace TrainingSetup.App;
 
 /// <summary>
-/// The main window of the tutorial setup utility. It shows the list of tutorials, and the base directory and branch for the chosen one.
+/// The main window of the tutorial setup utility. It shows the list of tutorials, the base directory and branch for the chosen one,
+/// and runs the setup for it.
 /// </summary>
 public partial class MainWindow : Window
 {
@@ -36,6 +43,15 @@ public partial class MainWindow : Window
 
     // The free space the base directory's drive needs. This is a placeholder until the real requirement is confirmed.
     private const long RequiredFreeBytes = 5L * 1024 * 1024 * 1024;
+
+    // The folder inside the base directory that holds the log file of each run.
+    private const string LogsFolderName = "logs";
+
+    // The logging settings file, copied next to the app on every build.
+    private const string LoggingSettingsFileName = "serilog.json";
+
+    // The address that tutorial repositories are cloned from. The owner and name are added to it.
+    private const string RepositoryHost = "https://github.com/";
     #endregion
 
     #region Fields
@@ -48,8 +64,20 @@ public partial class MainWindow : Window
     // Loads the tutorial list from the saved copy or from GitHub.
     private readonly TutorialListService _tutorials;
 
+    // Runs git. It is declared first, because the sync service below uses it.
+    private readonly GitService _git = new(new ProcessRunner());
+
+    // Syncs the tutorial folder with its branch on origin.
+    private readonly RepositorySyncService _sync;
+
     // Whether the theme toggle has been set to the Windows setting. Until then, its change events are ignored.
     private bool _themeReady;
+
+    // Whether the base directory passed its checks, so setup can start.
+    private bool _baseDirectoryValid;
+
+    // Whether a setup run is in progress. Only one run can start at a time.
+    private bool _setupRunning;
     #endregion
 
     #region Constructors
@@ -59,6 +87,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+
+        _sync = new RepositorySyncService(_git);
 
         var cachePath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -101,10 +131,11 @@ public partial class MainWindow : Window
         await LoadBranchesAsync();
     }
 
-    // Shows the warning when the chosen branch is not main.
+    // Shows the warning when the chosen branch is not main, and enables setup once a branch is chosen.
     private void BranchComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         UpdateBranchWarning();
+        UpdateSetupButton();
     }
 
     // Checks the base directory each time it changes.
@@ -125,6 +156,54 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) == true)
         {
             BaseDirectoryBox.Text = dialog.FolderName;
+        }
+    }
+
+    // Sets up the chosen tutorial on the chosen branch, with a log file and live output.
+    private async void SetupButton_Click(object sender, RoutedEventArgs e)
+    {
+        var repository = (GitHubRepository)TutorialsComboBox.SelectedItem;
+        var requested = (string)BranchComboBox.SelectedItem;
+        var baseDirectory = BaseDirectoryBox.Text.Trim();
+        var folder = Path.Combine(baseDirectory, repository.Name);
+        var url = $"{RepositoryHost}{Organization}/{repository.Name}.git";
+
+        _setupRunning = true;
+        UpdateSetupButton();
+        OutputBox.Clear();
+
+        try
+        {
+            var logPath = SetupLog.Start(
+                Path.Combine(AppContext.BaseDirectory, LoggingSettingsFileName),
+                Path.Combine(baseDirectory, LogsFolderName),
+                repository.Name,
+                DateTimeOffset.Now,
+                AppendOutput);
+            StatusText.Text = $"Log file: {logPath}";
+
+            $"Setting up {repository.Name} on branch '{requested}' in {folder}.".Info();
+            await EnsureGitAsync();
+            var used = await _sync.SyncAsync(
+                url,
+                requested,
+                folder,
+                repository.DefaultBranch,
+                name => ConfirmDefaultBranch(requested, name));
+
+            StatusText.Text = $"Set up {repository.Name} on branch '{used}' in {folder}.";
+            $"Set up {repository.Name} on branch '{used}'.".Info();
+        }
+        catch (DatabankException ex)
+        {
+            ex.Message.Error();
+            StatusText.Text = ex.Message;
+        }
+        finally
+        {
+            SetupLog.Stop();
+            _setupRunning = false;
+            UpdateSetupButton();
         }
     }
     #endregion
@@ -161,6 +240,7 @@ public partial class MainWindow : Window
         BranchComboBox.ItemsSource = null;
         BranchComboBox.IsEnabled = false;
         UpdateBranchWarning();
+        UpdateSetupButton();
 
         if (repository is null)
         {
@@ -211,7 +291,72 @@ public partial class MainWindow : Window
             RequiredFreeBytes,
             LongPathsEnabled());
 
+        _baseDirectoryValid = report.IsValid;
         ValidationText.Text = string.Join(Environment.NewLine, report.Errors.Concat(report.Warnings));
+        UpdateSetupButton();
+    }
+
+    // Enables setup only when a tutorial and a branch are chosen, the base directory is valid, and no run is in progress.
+    private void UpdateSetupButton()
+    {
+        SetupButton.IsEnabled = !_setupRunning
+            && _baseDirectoryValid
+            && TutorialsComboBox.SelectedItem is GitHubRepository
+            && BranchComboBox.SelectedItem is string;
+    }
+
+    // Installs Git with winget when it is missing, then refreshes PATH so this process can find it.
+    private async Task EnsureGitAsync()
+    {
+        if (await _git.IsInstalledAsync())
+        {
+            return;
+        }
+
+        "Git is not installed. Installing Git with winget.".Info();
+        StatusText.Text = "Installing Git with winget...";
+        await new WingetInstaller(new ProcessRunner()).InstallAsync("Git.Git", SetupErrorCode.GitInstallFailed);
+        RefreshPath();
+
+        if (!await _git.IsInstalledAsync())
+        {
+            throw SetupExceptionFactory.Create(
+                SetupErrorCode.GitInstallFailed,
+                "Git was installed, but it is not on PATH yet. Close and reopen the utility, then try again.");
+        }
+
+        "Git is installed.".Info();
+    }
+
+    // Adds the machine and user PATH to this process, so a program installed just now can be found.
+    private static void RefreshPath()
+    {
+        var machine = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.Machine);
+        var user = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User);
+        var path = string.Join(";", new[] { machine, user }.Where(part => !string.IsNullOrEmpty(part)));
+        Environment.SetEnvironmentVariable("Path", path, EnvironmentVariableTarget.Process);
+    }
+
+    // Asks the learner whether to use the default branch when the chosen branch is not on origin.
+    private Task<bool> ConfirmDefaultBranch(string requested, string defaultBranch)
+    {
+        var answer = MessageBox.Show(
+            this,
+            $"Branch '{requested}' was not found on origin. Use the default branch '{defaultBranch}' instead?",
+            "Branch not found",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        return Task.FromResult(answer == MessageBoxResult.Yes);
+    }
+
+    // Adds one line to the output pane. Log messages can arrive from any thread, so the change is made on the window's thread.
+    private void AppendOutput(string line)
+    {
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            OutputBox.AppendText(line + Environment.NewLine);
+            OutputBox.ScrollToEnd();
+        }));
     }
 
     // Returns the drive that holds the path, or null when the path has no drive.

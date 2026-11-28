@@ -86,6 +86,24 @@ public sealed class GitService
     }
 
     /// <summary>
+    /// Checks whether git runs. A git program that cannot be found counts as not installed.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <returns><see langword="true"/> when git runs; otherwise <see langword="false"/>.</returns>
+    public async Task<bool> IsInstalledAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result = await RunGitAsync(null, cancellationToken, "--version");
+            return result.ExitCode == 0;
+        }
+        catch (Databank.Models.DatabankException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Checks whether a branch exists on the remote repository. This works before the repository is cloned.
     /// </summary>
     /// <param name="url">The clone URL.</param>

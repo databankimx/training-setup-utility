@@ -283,6 +283,32 @@ public class GitServiceTests
     }
 
     /// <summary>
+    /// Verifies that git reporting its version counts as installed.
+    /// </summary>
+    [Test]
+    public async Task IsInstalledAsync_GitRuns_ReturnsTrue()
+    {
+        var runner = new FakeProcessRunner();
+        runner.Reply("--version", 0, "git version 2.47.0\n");
+        var git = new GitService(runner);
+
+        Assert.That(await git.IsInstalledAsync(), Is.True);
+    }
+
+    /// <summary>
+    /// Verifies that a git program that cannot be found counts as not installed.
+    /// </summary>
+    [Test]
+    public async Task IsInstalledAsync_GitMissing_ReturnsFalse()
+    {
+        var runner = new FakeProcessRunner();
+        runner.Fail("--version", new Win32Exception(2));
+        var git = new GitService(runner);
+
+        Assert.That(await git.IsInstalledAsync(), Is.False);
+    }
+
+    /// <summary>
     /// Verifies that an existing local branch is checked out as it is.
     /// </summary>
     [Test]
