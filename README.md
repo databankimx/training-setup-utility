@@ -83,6 +83,12 @@ Namespace `TrainingSetup.Core.Processes`. Starts programs and collects their out
 * **ProcessResult.cs**: The exit code and the captured output of a finished program.
 * **ProcessRunner.cs**: Runs a program with standard input closed, so a prompt cannot hang the run. It streams each output line to a callback, and stops the whole process tree when cancelled.
 
+#### Logging
+
+Namespace `TrainingSetup.Core.Logging`. Starts the log for each setup run.
+
+* **SetupLog.cs**: Starts logging for one run. The file settings come from `serilog.json`, and the code replaces the file path with a name for that run, such as `setup-utility-training-typescript-20261128-091500.log`. It also adds a sink that sends each message to the output pane. `Stop` flushes and closes the log when the run ends.
+
 #### Winget
 
 Namespace `TrainingSetup.Core.Winget`. Installs packages with the Windows Package Manager.
@@ -103,6 +109,7 @@ NUnit tests for the Core project. Run them from Visual Studio's Test Explorer, o
 * **RepositorySyncPlannerTests.cs**: Tests each sync rule: a missing folder clones, a clean clone fast-forwards or switches branch, the origin is compared loosely, and each state that must stop setup throws a conflict.
 * **GitServiceTests.cs**: Tests the state readout for missing, clean, detached, changed, and ahead folders, that clone, fetch, fast-forward, and switch commands use the right arguments, and that the origin branch check finds present, missing, and failed branches.
 * **RepositorySyncServiceTests.cs**: Tests that a missing folder is cloned, that a clean clone is fetched before it is fast-forwarded, that a missing origin branch stops the sync with `BranchNotFound`, and that a different origin stops the sync before any fetch.
+* **SetupLogTests.cs**: Tests that a run's log file is named for the repository and start time, placed in the logs folder, and that each message reaches both the file and the output pane.
 * **WingetInstallerTests.cs**: Tests that a successful install completes, a failed install throws the code the caller asked for, and a missing winget is reported.
 * **ProcessRunnerTests.cs**: Tests that a real program's output is captured and streamed, that its exit code is returned, and that a missing program throws.
 * **FakeProcessRunner.cs**: The test double for `IProcessRunner`. It records every request and returns scripted replies or failures.

@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="Databank.Exceptions" Version="2.0.1" />
+    <PackageReference Include="Databank.Logging" Version="2.0.1" />
   </ItemGroup>
 
 </Project>
