@@ -45,7 +45,7 @@ Namespace `TrainingSetup.Core.Errors`. How setup failures are reported.
 Namespace `TrainingSetup.Core.GitHub`. Everything that talks to GitHub, and the repository list built from it.
 
 * **GitHubClient.cs**: Talks to GitHub. It lists an organization's public repositories across every page, lists branch names, and downloads `setup.json` from a branch. It turns a missing file, a rate limit, and a network failure into setup errors.
-* **GitHubRepository.cs**: A small record with the four repository fields the tutorial list needs: name, private, archived, and template.
+* **GitHubRepository.cs**: A small record with the five repository fields the tutorial list needs: name, private, archived, template, and the default branch.
 * **GitHubRepositoryDto.cs**: Reads one repository from a GitHub API list response and converts it to a `GitHubRepository`. It is internal, so only the Core project uses it.
 * **GitHubBranchDto.cs**: Reads one branch name from a GitHub API branch list response. It is internal, for the same reason.
 * **RepositoryFilter.cs**: Decides which repositories appear in the tutorial list. It keeps public, unarchived, non-template repositories, and never lists this utility itself.
@@ -54,7 +54,7 @@ Namespace `TrainingSetup.Core.GitHub`. Everything that talks to GitHub, and the 
 
 Namespace `TrainingSetup.Core.Caching`. Keeps the app usable offline and within GitHub's rate limit.
 
-* **RepositoryListCache.cs**: Saves the repository list to a file with the time it was saved. It returns the list only while it is less than 24 hours old. A missing or unreadable file is treated as no cache.
+* **RepositoryListCache.cs**: Saves the repository list to a file with the time it was saved. It returns the list only while it is less than 24 hours old. A missing or unreadable file is treated as no cache. A list saved before default branches were stored is ignored, so it is fetched again.
 
 #### Preflight
 
@@ -71,7 +71,8 @@ Namespace `TrainingSetup.Core.Git`. Git identity checks, the clone and update ru
 * **RepositoryState.cs**: A snapshot of a local tutorial repository: whether the folder exists, whether it is a Git repository, its origin URL, its branch, and whether it has uncommitted changes or local commits.
 * **RepositorySyncAction.cs**: The three sync steps: clone, fast-forward, or switch branch.
 * **RepositorySyncPlanner.cs**: Applies the clone and update rules to a `RepositoryState`. It returns the sync step, or throws a `RepositoryStateConflict` when the learner must fix the folder first, such as with uncommitted changes or a different origin.
-* **GitService.cs**: Runs git through an `IProcessRunner`. It reads the state of a folder (the folder must be its own repository, not one inside another), clones, fetches, fast-forwards, and switches branches. Every call disables Git's password prompt. A missing `git` is reported as `GitInstallFailed`.
+* **GitService.cs**: Runs git through an `IProcessRunner`. It reads the state of a folder (the folder must be its own repository, not one inside another), clones, fetches, fast-forwards, and switches branches. Every call disables Git's password prompt. It also checks whether a branch exists on origin, with `git ls-remote`, and reports a missing branch as `BranchNotFound`. A missing `git` is reported as `GitInstallFailed`.
+* **RepositorySyncService.cs**: Syncs one tutorial folder. It checks that the branch exists on origin, reads the local state, and fetches only after the planner confirms the folder is safe to change. Then it clones, fast-forwards, or switches branch, as the planner decides.
 
 #### Processes
 
@@ -96,11 +97,12 @@ NUnit tests for the Core project. Run them from Visual Studio's Test Explorer, o
 * **RepositoryFilterTests.cs**: Tests that public, active, non-template repositories are listed, that private, archived, and template repositories are excluded, and that this utility's own repository is never listed, regardless of case.
 * **SetupExceptionFactoryTests.cs**: Tests that the factory puts the error code into the message and the `Data` dictionary, keeps the inner exception, and rejects a blank message.
 * **GitHubClientTests.cs**: Tests that every page of a repository list is followed, that repository flags are mapped, that `setup.json` and branch names are read, and that a missing file and a rate limit are reported with the right codes.
-* **RepositoryListCacheTests.cs**: Tests that a fresh list is loaded, that a list older than 24 hours is ignored, and that a missing or unreadable cache file gives no list.
+* **RepositoryListCacheTests.cs**: Tests that a fresh list is loaded, that a list older than 24 hours is ignored, that a list saved without default branches is ignored, and that a missing or unreadable cache file gives no list.
 * **BaseDirectoryCheckerTests.cs**: Tests that a valid path passes, and that a relative path, a non-local drive, and too little space are errors. It also checks that the long-path, non-ASCII, and OneDrive warnings appear.
 * **GitIdentityValidatorTests.cs**: Tests that a valid identity passes, and that a missing name and a missing or malformed email are reported.
 * **RepositorySyncPlannerTests.cs**: Tests each sync rule: a missing folder clones, a clean clone fast-forwards or switches branch, the origin is compared loosely, and each state that must stop setup throws a conflict.
-* **GitServiceTests.cs**: Tests the state readout for missing, clean, detached, changed, and ahead folders, and that clone, fetch, fast-forward, and switch commands use the right arguments.
+* **GitServiceTests.cs**: Tests the state readout for missing, clean, detached, changed, and ahead folders, that clone, fetch, fast-forward, and switch commands use the right arguments, and that the origin branch check finds present, missing, and failed branches.
+* **RepositorySyncServiceTests.cs**: Tests that a missing folder is cloned, that a clean clone is fetched before it is fast-forwarded, that a missing origin branch stops the sync with `BranchNotFound`, and that a different origin stops the sync before any fetch.
 * **WingetInstallerTests.cs**: Tests that a successful install completes, a failed install throws the code the caller asked for, and a missing winget is reported.
 * **ProcessRunnerTests.cs**: Tests that a real program's output is captured and streamed, that its exit code is returned, and that a missing program throws.
 * **FakeProcessRunner.cs**: The test double for `IProcessRunner`. It records every request and returns scripted replies or failures.
