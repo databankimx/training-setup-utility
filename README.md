@@ -1,2 +1,106 @@
 # training-setup-utility
 Tutorial Setup Utility (UI Version of setup.ps1)
+
+## Code files
+
+Each file, grouped by project and folder, with its purpose.
+
+### TrainingSetup.App
+
+The WPF desktop application. Learners run this project.
+
+* **App.xaml**: The application definition. It sets the startup window to `MainWindow`.
+* **App.xaml.cs**: The code-behind for `App`. It holds nothing yet, and exists so the XAML can compile.
+* **MainWindow.xaml**: The main window layout. It is a placeholder until the tutorial list is built.
+* **MainWindow.xaml.cs**: The code-behind for `MainWindow`. It creates the window's controls.
+
+### TrainingSetup.Core
+
+The logic with no user interface. It reads GitHub, validates `setup.json`, and models the data the app uses. It has no WPF references. Each folder is its own namespace, such as `TrainingSetup.Core.Models`.
+
+#### Models
+
+Namespace `TrainingSetup.Core.Models`. The shape of a `setup.json` file.
+
+* **SetupConfig.cs**: The model for the root of a repository's `setup.json`. It holds the name, folder, clone URL, branch, and the installs, steps, and launch sections.
+* **InstallSettings.cs**: The model for one entry in the `installs` section. It records whether the install is selected, its winget ID, any version pin, and any extensions.
+* **SetupStep.cs**: The model for one entry in the `steps` section, such as an `npm ci` or a course test run.
+* **LaunchSettings.cs**: The model for the `launch` section, which says which editor to open and what to start.
+
+#### Parsing
+
+Namespace `TrainingSetup.Core.Parsing`. Turns the text of a file into a validated model.
+
+* **SetupConfigParser.cs**: Reads the text of a `setup.json` file. It checks the schema version (version 2 only) and that the required fields are present and do not contain template placeholders such as `<TUTORIAL>`. A failed check throws a `DatabankException` with the matching setup error code.
+
+#### Errors
+
+Namespace `TrainingSetup.Core.Errors`. How setup failures are reported.
+
+* **SetupErrorCode.cs**: The list of specific reasons a setup can fail, such as `GitInstallFailed` or `ElevationDenied`. These codes are local to this utility, so they are not part of `Databank.Exceptions`.
+* **SetupExceptionFactory.cs**: Builds the `DatabankException` used for every setup failure. It puts the error code into the message and into the exception's `Data` dictionary, so logs can show the exact failure.
+
+#### GitHub
+
+Namespace `TrainingSetup.Core.GitHub`. Everything that talks to GitHub, and the repository list built from it.
+
+* **GitHubClient.cs**: Talks to GitHub. It lists an organization's public repositories across every page, lists branch names, and downloads `setup.json` from a branch. It turns a missing file, a rate limit, and a network failure into setup errors.
+* **GitHubRepository.cs**: A small record with the four repository fields the tutorial list needs: name, private, archived, and template.
+* **GitHubRepositoryDto.cs**: Reads one repository from a GitHub API list response and converts it to a `GitHubRepository`. It is internal, so only the Core project uses it.
+* **GitHubBranchDto.cs**: Reads one branch name from a GitHub API branch list response. It is internal, for the same reason.
+* **RepositoryFilter.cs**: Decides which repositories appear in the tutorial list. It keeps public, unarchived, non-template repositories, and never lists this utility itself.
+
+#### Caching
+
+Namespace `TrainingSetup.Core.Caching`. Keeps the app usable offline and within GitHub's rate limit.
+
+* **RepositoryListCache.cs**: Saves the repository list to a file with the time it was saved. It returns the list only while it is less than 24 hours old. A missing or unreadable file is treated as no cache.
+
+#### Preflight
+
+Namespace `TrainingSetup.Core.Preflight`. Checks the learner's choices before setup changes anything.
+
+* **BaseDirectoryReport.cs**: The result of a base directory check. It holds errors, which stop setup, and warnings, which setup can continue past.
+* **BaseDirectoryChecker.cs**: Checks the base directory. Errors cover a path that is not fully qualified, a drive that is not a local fixed disk, and too little free space. Warnings cover a long path with long paths disabled (over 150 characters), non-ASCII characters, and a path inside OneDrive.
+
+#### Git
+
+Namespace `TrainingSetup.Core.Git`. Git identity checks, the clone and update rules, and the commands that carry them out.
+
+* **GitIdentityValidator.cs**: Checks the Git user name and email. The email check is deliberately simple, and returns a list of messages the window can show.
+* **RepositoryState.cs**: A snapshot of a local tutorial repository: whether the folder exists, whether it is a Git repository, its origin URL, its branch, and whether it has uncommitted changes or local commits.
+* **RepositorySyncAction.cs**: The three sync steps: clone, fast-forward, or switch branch.
+* **RepositorySyncPlanner.cs**: Applies the clone and update rules to a `RepositoryState`. It returns the sync step, or throws a `RepositoryStateConflict` when the learner must fix the folder first, such as with uncommitted changes or a different origin.
+* **GitService.cs**: Runs git through an `IProcessRunner`. It reads the state of a folder (the folder must be its own repository, not one inside another), clones, fetches, fast-forwards, and switches branches. Every call disables Git's password prompt. A missing `git` is reported as `GitInstallFailed`.
+
+#### Processes
+
+Namespace `TrainingSetup.Core.Processes`. Starts programs and collects their output.
+
+* **IProcessRunner.cs**: The interface the rest of Core uses to run programs. Tests replace it with a fake.
+* **ProcessRequest.cs**: The program to run, its arguments, working folder, and extra environment variables.
+* **ProcessResult.cs**: The exit code and the captured output of a finished program.
+* **ProcessRunner.cs**: Runs a program with standard input closed, so a prompt cannot hang the run. It streams each output line to a callback, and stops the whole process tree when cancelled.
+
+#### Winget
+
+Namespace `TrainingSetup.Core.Winget`. Installs packages with the Windows Package Manager.
+
+* **WingetInstaller.cs**: Installs a package by its exact winget ID, accepting the agreements without prompting. A failed install throws the error code the caller passes in. A missing winget is reported as `WingetUnavailable`.
+
+### TrainingSetup.Tests
+
+NUnit tests for the Core project. Run them from Visual Studio's Test Explorer, or with `dotnet test`. The GitHub, Git, and winget tests use fakes, so they never call GitHub, Git, or winget. The process runner tests start `cmd.exe`, so they run on Windows only.
+
+* **SetupConfigParserTests.cs**: Tests that a complete `setup.json` is read correctly, and that an unsupported schema version, malformed JSON, a placeholder value, and a missing branch are each rejected with the right error code.
+* **RepositoryFilterTests.cs**: Tests that public, active, non-template repositories are listed, that private, archived, and template repositories are excluded, and that this utility's own repository is never listed, regardless of case.
+* **SetupExceptionFactoryTests.cs**: Tests that the factory puts the error code into the message and the `Data` dictionary, keeps the inner exception, and rejects a blank message.
+* **GitHubClientTests.cs**: Tests that every page of a repository list is followed, that repository flags are mapped, that `setup.json` and branch names are read, and that a missing file and a rate limit are reported with the right codes.
+* **RepositoryListCacheTests.cs**: Tests that a fresh list is loaded, that a list older than 24 hours is ignored, and that a missing or unreadable cache file gives no list.
+* **BaseDirectoryCheckerTests.cs**: Tests that a valid path passes, and that a relative path, a non-local drive, and too little space are errors. It also checks that the long-path, non-ASCII, and OneDrive warnings appear.
+* **GitIdentityValidatorTests.cs**: Tests that a valid identity passes, and that a missing name and a missing or malformed email are reported.
+* **RepositorySyncPlannerTests.cs**: Tests each sync rule: a missing folder clones, a clean clone fast-forwards or switches branch, the origin is compared loosely, and each state that must stop setup throws a conflict.
+* **GitServiceTests.cs**: Tests the state readout for missing, clean, detached, changed, and ahead folders, and that clone, fetch, fast-forward, and switch commands use the right arguments.
+* **WingetInstallerTests.cs**: Tests that a successful install completes, a failed install throws the code the caller asked for, and a missing winget is reported.
+* **ProcessRunnerTests.cs**: Tests that a real program's output is captured and streamed, that its exit code is returned, and that a missing program throws.
+* **FakeProcessRunner.cs**: The test double for `IProcessRunner`. It records every request and returns scripted replies or failures.

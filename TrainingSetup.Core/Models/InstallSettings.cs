@@ -1,0 +1,43 @@
+#region Using Directives
+using System.Text.Json.Serialization;
+#endregion
+
+namespace TrainingSetup.Core.Models;
+
+/// <summary>
+/// One entry in the installs section of setup.json.
+/// </summary>
+public sealed class InstallSettings
+{
+    #region Properties
+    /// <summary>
+    /// Whether this install is selected.
+    /// </summary>
+    [JsonPropertyName("install")]
+    public bool Install { get; init; }
+
+    /// <summary>
+    /// The winget package ID used to install this tool, when it has one.
+    /// </summary>
+    [JsonPropertyName("winget")]
+    public string? Winget { get; init; }
+
+    /// <summary>
+    /// The major version this repository requires, when it pins one.
+    /// </summary>
+    [JsonPropertyName("pinned")]
+    public string? Pinned { get; init; }
+
+    /// <summary>
+    /// Whether the pinned version may be exceeded.
+    /// </summary>
+    [JsonPropertyName("orNewer")]
+    public bool OrNewer { get; init; }
+
+    /// <summary>
+    /// The extension IDs to install, for installs that take extensions (such as VS Code).
+    /// </summary>
+    [JsonPropertyName("extensions")]
+    public List<string> Extensions { get; init; } = [];
+    #endregion
+}
