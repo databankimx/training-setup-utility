@@ -76,12 +76,39 @@ public sealed class GitService
         var hasLocalCommits = false;
         if (branchName is not null)
         {
-            // If origin has no matching branch, the commits cannot be shown to be on origin, so they count as local.
+            // A missing origin branch makes this command fail. Setup checks that the branch exists on origin before it syncs,
+            // so a failure here is not counted as local commits.
             var ahead = await RunGitAsync(folder, cancellationToken, "rev-list", "--count", $"origin/{branchName}..HEAD");
-            hasLocalCommits = ahead.ExitCode != 0 || (int.TryParse(ahead.Output.Trim(), out var count) && count > 0);
+            hasLocalCommits = ahead.ExitCode == 0 && int.TryParse(ahead.Output.Trim(), out var count) && count > 0;
         }
 
         return new RepositoryState(true, true, originUrl, branchName, hasChanges, hasLocalCommits);
+    }
+
+    /// <summary>
+    /// Checks whether a branch exists on the remote repository. This works before the repository is cloned.
+    /// </summary>
+    /// <param name="url">The clone URL.</param>
+    /// <param name="branch">The branch to look for.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <returns><see langword="true"/> when origin has the branch; otherwise <see langword="false"/>.</returns>
+    /// <exception cref="Databank.Models.DatabankException">
+    /// git could not reach the remote repository.
+    /// </exception>
+    public async Task<bool> RemoteBranchExistsAsync(string url, string branch, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(url);
+        ArgumentException.ThrowIfNullOrWhiteSpace(branch);
+
+        var result = await RunGitAsync(null, cancellationToken, "ls-remote", "--heads", url, $"refs/heads/{branch}");
+        if (result.ExitCode != 0)
+        {
+            throw SetupExceptionFactory.Create(
+                SetupErrorCode.StepFailed,
+                $"git ls-remote failed with exit code {result.ExitCode}. {LastPartOf(result.Output)}");
+        }
+
+        return !string.IsNullOrWhiteSpace(result.Output);
     }
 
     /// <summary>

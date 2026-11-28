@@ -142,10 +142,10 @@ public class GitServiceTests
     }
 
     /// <summary>
-    /// Verifies that a missing origin branch makes the commits count as local, because they cannot be shown to be on origin.
+    /// Verifies that a missing origin branch is not counted as local commits, because setup checks for the branch before syncing.
     /// </summary>
     [Test]
-    public async Task ReadStateAsync_MissingOriginBranch_HasLocalCommits()
+    public async Task ReadStateAsync_MissingOriginBranch_NoLocalCommits()
     {
         var runner = CleanClone();
         runner.Reply("rev-list --count origin/main..HEAD", 128, "fatal: bad revision");
@@ -153,7 +153,54 @@ public class GitServiceTests
 
         var state = await git.ReadStateAsync(_folder);
 
-        Assert.That(state.HasLocalCommits, Is.True);
+        Assert.That(state.HasLocalCommits, Is.False);
+    }
+
+    /// <summary>
+    /// Verifies that a branch listed by ls-remote is reported as present.
+    /// </summary>
+    [Test]
+    public async Task RemoteBranchExistsAsync_BranchListed_ReturnsTrue()
+    {
+        var runner = new FakeProcessRunner();
+        runner.Reply($"ls-remote --heads {Origin} refs/heads/dev", 0, "abc123\trefs/heads/dev\n");
+        var git = new GitService(runner);
+
+        var exists = await git.RemoteBranchExistsAsync(Origin, "dev");
+
+        Assert.That(exists, Is.True);
+    }
+
+    /// <summary>
+    /// Verifies that an empty ls-remote result reports the branch as missing.
+    /// </summary>
+    [Test]
+    public async Task RemoteBranchExistsAsync_BranchNotListed_ReturnsFalse()
+    {
+        var runner = new FakeProcessRunner();
+        runner.Reply($"ls-remote --heads {Origin} refs/heads/nope", 0, string.Empty);
+        var git = new GitService(runner);
+
+        var exists = await git.RemoteBranchExistsAsync(Origin, "nope");
+
+        Assert.That(exists, Is.False);
+    }
+
+    /// <summary>
+    /// Verifies that a failed ls-remote throws a step-failed setup error that includes git's message.
+    /// </summary>
+    [Test]
+    public void RemoteBranchExistsAsync_GitFails_ThrowsStepFailed()
+    {
+        var runner = new FakeProcessRunner();
+        runner.Reply($"ls-remote --heads {Origin} refs/heads/dev", 128, "fatal: unable to access");
+        var git = new GitService(runner);
+
+        var exception = Assert.ThrowsAsync<Databank.Models.DatabankException>(
+            () => git.RemoteBranchExistsAsync(Origin, "dev"));
+
+        Assert.That(exception!.Data[SetupExceptionFactory.DataKey], Is.EqualTo("StepFailed"));
+        Assert.That(exception.Message, Does.Contain("unable to access"));
     }
 
     /// <summary>
