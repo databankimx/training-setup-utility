@@ -6,11 +6,100 @@
         Height="600"
         MinWidth="640"
         MinHeight="420"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen"
+        Icon="Resources/AppIcon.ico"
+        Loaded="Window_Loaded">
+    <Window.Resources>
+        <!-- Pill-shaped theme toggle, the same look as the lesson runner's. Checked means light. -->
+        <Style x:Key="PillToggle" TargetType="ToggleButton">
+            <Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.ControlDarkBrushKey}}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Track"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="10"
+                                Width="40" Height="20">
+                            <Ellipse x:Name="Thumb"
+                                     Width="14" Height="14"
+                                     Fill="White"
+                                     HorizontalAlignment="Left"
+                                     Margin="3,0,0,0" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background"
+                                        Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
+                                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
+                                <Setter TargetName="Thumb" Property="Margin" Value="0,0,3,0" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
     <Grid Margin="16">
-        <TextBlock Text="Tutorial Setup Utility - coming soon"
-                   HorizontalAlignment="Center"
-                   VerticalAlignment="Center"
-                   FontSize="18" />
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0" LastChildFill="False">
+            <!-- DataBank icon, the same two paths the lesson runner's header uses -->
+            <Viewbox Width="28" Height="28" Margin="0,0,10,0" DockPanel.Dock="Left">
+                <Canvas Width="1000" Height="1000">
+                    <Path Fill="#437DFF"
+                          Data="M828.67,123.38A497.9,497.9,0,0,0,500,0H0V639.49Z" />
+                    <Path Fill="#437DFF"
+                          Data="M828.7,123.4.15,1000H500c276.14,0,500-223.86,500-500h0C1000,349.74,933.63,215.06,828.7,123.4Z" />
+                </Canvas>
+            </Viewbox>
+            <TextBlock Text="Choose a tutorial"
+                       FontSize="18"
+                       VerticalAlignment="Center"
+                       DockPanel.Dock="Left" />
+
+            <Button x:Name="RefreshButton"
+                    Content="Refresh"
+                    Padding="12,4"
+                    DockPanel.Dock="Right"
+                    Click="RefreshButton_Click" />
+
+            <!-- Theme toggle: moon on the left (dark), sun on the right (light) -->
+            <StackPanel Orientation="Horizontal"
+                        DockPanel.Dock="Right"
+                        VerticalAlignment="Center"
+                        Margin="0,0,12,0">
+                <TextBlock Text="&#x1F319;"
+                           FontSize="13"
+                           VerticalAlignment="Center"
+                           Margin="0,0,4,0" />
+                <ToggleButton x:Name="ThemeToggle"
+                              Style="{StaticResource PillToggle}"
+                              ToolTip="Switch between light and dark"
+                              Checked="ThemeToggle_Checked"
+                              Unchecked="ThemeToggle_Unchecked"
+                              VerticalAlignment="Center" />
+                <TextBlock Text="&#x2600;"
+                           FontSize="13"
+                           VerticalAlignment="Center"
+                           Margin="4,0,0,0" />
+            </StackPanel>
+        </DockPanel>
+
+        <ComboBox x:Name="TutorialsComboBox"
+                  Grid.Row="1"
+                  Margin="0,12,0,12"
+                  VerticalAlignment="Top"
+                  DisplayMemberPath="Name" />
+
+        <TextBlock x:Name="StatusText"
+                   Grid.Row="2"
+                   TextWrapping="Wrap" />
     </Grid>
 </Window>

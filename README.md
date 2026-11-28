@@ -9,10 +9,11 @@ Each file, grouped by project and folder, with its purpose.
 
 The WPF desktop application. Learners run this project.
 
-* **App.xaml**: The application definition. It sets the startup window to `MainWindow`.
+* **App.xaml**: The application definition. It sets the startup window to `MainWindow`, and sets `ThemeMode` to `System`, so the app is dark or light to match the Windows setting.
 * **App.xaml.cs**: The code-behind for `App`. It holds nothing yet, and exists so the XAML can compile.
-* **MainWindow.xaml**: The main window layout. It is a placeholder until the tutorial list is built.
-* **MainWindow.xaml.cs**: The code-behind for `MainWindow`. It creates the window's controls.
+* **MainWindow.xaml**: The main window layout. It has the DataBank icon and heading, the theme toggle, the Refresh button, the tutorial drop-down, and a status line. The drop-down shows each tutorial's repository name, sorted alphabetically. The theme toggle is a pill switch, with a moon on the left for dark and a sun on the right for light, the same as the lesson runner's.
+* **MainWindow.xaml.cs**: The code-behind for `MainWindow`. It shows the tutorial list, loads it when the window opens, and refreshes it from GitHub when the learner clicks Refresh. It sets the theme toggle to match the Windows app theme (`AppsUseLightTheme` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`), and switches the window's `ThemeMode` when the learner flips the toggle. The toggle is set before its events are handled, so the Windows setting is not overridden on startup.
+* **Resources/AppIcon.ico**: The window and taskbar icon, the big D from the lesson runner. It is also the application icon in the executable.
 * **serilog.json**: The logging settings for the app. It sets the minimum level and one File sink. Each setup run replaces that sink's path with its own log file, so the path here is only a placeholder. It is copied to the output folder on every build.
 
 ### TrainingSetup.Core
@@ -46,10 +47,11 @@ Namespace `TrainingSetup.Core.Errors`. How setup failures are reported.
 Namespace `TrainingSetup.Core.GitHub`. Everything that talks to GitHub, and the repository list built from it.
 
 * **GitHubClient.cs**: Talks to GitHub. It lists an organization's public repositories across every page, lists branch names, and downloads `setup.json` from a branch. It turns a missing file, a rate limit, and a network failure into setup errors.
-* **GitHubRepository.cs**: A small record with the five repository fields the tutorial list needs: name, private, archived, template, and the default branch.
+* **GitHubRepository.cs**: A small record with the repository fields the tutorial list needs: name, private, archived, template, and the default branch.
 * **GitHubRepositoryDto.cs**: Reads one repository from a GitHub API list response and converts it to a `GitHubRepository`. It is internal, so only the Core project uses it.
 * **GitHubBranchDto.cs**: Reads one branch name from a GitHub API branch list response. It is internal, for the same reason.
-* **RepositoryFilter.cs**: Decides which repositories appear in the tutorial list. It keeps public, unarchived, non-template repositories, and never lists this utility itself.
+* **TutorialListService.cs**: Loads the tutorial list. It returns the saved copy while it is fresh, and otherwise fetches from GitHub and saves every repository. The filter runs on the way out, so changing it does not need a new fetch. The list is sorted by name, ignoring case. `TutorialList` is the result: the repositories, when they were fetched, and whether they came from the saved copy.
+* **RepositoryFilter.cs**: Decides which repositories appear in the tutorial list. It keeps public, unarchived, non-template repositories whose names start with `training-`, and never lists this utility itself.
 
 #### Caching
 
@@ -103,13 +105,14 @@ NUnit tests for the Core project. Run them from Visual Studio's Test Explorer, o
 * **SetupConfigParserTests.cs**: Tests that a complete `setup.json` is read correctly, and that an unsupported schema version, malformed JSON, a placeholder value, and a missing branch are each rejected with the right error code.
 * **RepositoryFilterTests.cs**: Tests that public, active, non-template repositories are listed, that private, archived, and template repositories are excluded, and that this utility's own repository is never listed, regardless of case.
 * **SetupExceptionFactoryTests.cs**: Tests that the factory puts the error code into the message and the `Data` dictionary, keeps the inner exception, and rejects a blank message.
-* **GitHubClientTests.cs**: Tests that every page of a repository list is followed, that repository flags are mapped, that `setup.json` and branch names are read, and that a missing file and a rate limit are reported with the right codes.
+* **GitHubClientTests.cs**: Tests that every page of a repository list is followed, that repository flags and the default branch are mapped, that `setup.json` and branch names are read, and that a missing file and a rate limit are reported with the right codes.
 * **RepositoryListCacheTests.cs**: Tests that a fresh list is loaded, that a list older than 24 hours is ignored, that a list saved without default branches is ignored, and that a missing or unreadable cache file gives no list.
 * **BaseDirectoryCheckerTests.cs**: Tests that a valid path passes, and that a relative path, a non-local drive, and too little space are errors. It also checks that the long-path, non-ASCII, and OneDrive warnings appear.
 * **GitIdentityValidatorTests.cs**: Tests that a valid identity passes, and that a missing name and a missing or malformed email are reported.
 * **RepositorySyncPlannerTests.cs**: Tests each sync rule: a missing folder clones, a clean clone fast-forwards or switches branch, the origin is compared loosely, and each state that must stop setup throws a conflict.
 * **GitServiceTests.cs**: Tests the state readout for missing, clean, detached, changed, and ahead folders, that clone, fetch, fast-forward, and switch commands use the right arguments, and that the origin branch check finds present, missing, and failed branches.
 * **RepositorySyncServiceTests.cs**: Tests that a missing folder is cloned, that a clean clone is fetched before it is fast-forwarded, that a missing origin branch stops the sync with `BranchNotFound`, and that a different origin stops the sync before any fetch.
+* **TutorialListServiceTests.cs**: Tests that a fresh saved list is returned without a network request, that a missing saved list is fetched and filtered while every repository is saved, and that a forced refresh ignores a fresh saved list.
 * **SetupLogTests.cs**: Tests that a run's log file is named for the repository and start time, placed in the logs folder, and that each message reaches both the file and the output pane.
 * **WingetInstallerTests.cs**: Tests that a successful install completes, a failed install throws the code the caller asked for, and a missing winget is reported.
 * **ProcessRunnerTests.cs**: Tests that a real program's output is captured and streamed, that its exit code is returned, and that a missing program throws.

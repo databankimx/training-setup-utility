@@ -9,6 +9,9 @@
     <RootNamespace>TrainingSetup.App</RootNamespace>
     <AssemblyName>TrainingSetup</AssemblyName>
     <SelfContained>false</SelfContained>
+    <ApplicationIcon>Resources\AppIcon.ico</ApplicationIcon>
+    <!-- ThemeMode is marked as evaluation-only (WPF0001). The app uses it on purpose for the dark and light toggle. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,6 +21,9 @@
   <ItemGroup>
     <Content Include="serilog.json">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Resources\AppIcon.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
 

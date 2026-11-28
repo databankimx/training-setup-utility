@@ -130,6 +130,7 @@ public sealed class GitHubClient
         EnsureSuccess(response, request);
         return await response.Content.ReadAsStringAsync(cancellationToken);
     }
+
     #endregion
 
     #region Private Methods
