@@ -15,6 +15,9 @@ public sealed class WingetInstaller
     // The exit code winget returns when a package is already installed and nothing newer is available (0x8A15002B).
     // Nothing is wrong in that case, so the install counts as a success.
     private const int AlreadyInstalledExitCode = -1978335189;
+
+    // The exit code of an install that succeeded but needs a restart (3010). The script counts it as a success, so this does too.
+    private const int RestartRequiredExitCode = 3010;
     #endregion
 
     #region Fields
@@ -41,11 +44,16 @@ public sealed class WingetInstaller
     /// <param name="packageId">The exact winget package ID, such as <c>Git.Git</c>.</param>
     /// <param name="failureCode">The setup error code to report if the install fails.</param>
     /// <param name="cancellationToken">Cancels the install.</param>
+    /// <param name="installerOverride">Arguments for the package's own installer, passed with winget's --override. Null passes none.</param>
     /// <returns>True when this call installed the package. False when it was already present.</returns>
     /// <exception cref="Databank.Models.DatabankException">
     /// winget is missing, or the install exits with a failure code.
     /// </exception>
-    public async Task<bool> InstallAsync(string packageId, SetupErrorCode failureCode, CancellationToken cancellationToken = default)
+    public async Task<bool> InstallAsync(
+        string packageId,
+        SetupErrorCode failureCode,
+        CancellationToken cancellationToken = default,
+        string? installerOverride = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
 
@@ -54,17 +62,23 @@ public sealed class WingetInstaller
             return false;
         }
 
-        var request = new ProcessRequest(
-            "winget",
-            new[]
-            {
-                "install", "--id", packageId, "--exact", "--source", "winget", "--silent",
-                "--accept-package-agreements", "--accept-source-agreements"
-            });
+        var arguments = new List<string>
+        {
+            "install", "--id", packageId, "--exact", "--source", "winget", "--silent",
+            "--accept-package-agreements", "--accept-source-agreements"
+        };
+
+        if (installerOverride is not null)
+        {
+            arguments.Add("--override");
+            arguments.Add(installerOverride);
+        }
+
+        var request = new ProcessRequest("winget", arguments);
 
         var result = await RunWingetAsync(request, cancellationToken);
 
-        if (result.ExitCode != 0 && result.ExitCode != AlreadyInstalledExitCode)
+        if (result.ExitCode is not (0 or RestartRequiredExitCode or AlreadyInstalledExitCode))
         {
             throw SetupExceptionFactory.Create(
                 failureCode,

@@ -16,6 +16,7 @@ public static class InstallPlanner
         {
             ["vcRuntime"] = "Microsoft.VCRedist.2015+.x64",
             ["msys2"] = "MSYS2.MSYS2",
+            ["visualStudio"] = VisualStudioSetup.CommunityWingetId,
         };
 
     // Product names shown to the learner, for the installs that have a clearer name than their setup.json key.
@@ -28,6 +29,7 @@ public static class InstallPlanner
             ["vscode"] = "VS Code",
             ["msys2"] = "MSYS2",
             ["vcRuntime"] = "Visual C++ runtime",
+            ["visualStudio"] = "Visual Studio",
         };
     #endregion
 
@@ -67,6 +69,11 @@ public static class InstallPlanner
         if (!string.IsNullOrWhiteSpace(settings.Root))
         {
             return new InstallItem(name, InstallKind.Msys2, wingetId, settings.Extensions, settings.Root, settings.Packages, displayName);
+        }
+
+        if (string.Equals(name, "visualStudio", StringComparison.OrdinalIgnoreCase))
+        {
+            return new InstallItem(name, InstallKind.VisualStudio, wingetId, settings.Extensions, DisplayName: displayName, Workloads: settings.Workloads, Pinned: settings.Pinned);
         }
 
         return new InstallItem(name, InstallKind.Winget, wingetId, settings.Extensions, DisplayName: displayName);

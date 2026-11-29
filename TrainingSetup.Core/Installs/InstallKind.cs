@@ -16,6 +16,11 @@ public enum InstallKind
     Msys2,
 
     /// <summary>
+    /// Visual Studio: installed with winget, with the workloads the tutorial uses passed to the Visual Studio installer.
+    /// </summary>
+    VisualStudio,
+
+    /// <summary>
     /// Not supported by the app yet. Setup reports it, and the learner installs it by hand.
     /// </summary>
     Unsupported

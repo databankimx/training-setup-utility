@@ -409,17 +409,11 @@ public partial class MainWindow : Window, ISetupReporter
                     .Select(item => item.Name)
                     .ToList();
 
-                var stepFailures = await new StepRunner(new ProcessRunner()).RunAsync(_config.Steps, folder, satisfied, this);
+                var stepFailures = await new StepRunner(new ProcessRunner()).RunAsync(_config.Steps, folder, satisfied, this, runTests: RunTestsSelected());
                 if (stepFailures.Count > 0)
                 {
                     throw SetupExceptionFactory.Create(SetupErrorCode.StepFailed, "One or more steps failed. See the lines above.");
                 }
-            }
-
-            // Running the tests is not built yet, so a ticked Run tests box is reported rather than silently ignored.
-            if (RunTestsSelected())
-            {
-                Outcome("Run tests", "warning", "selected, but running the tests is not built yet");
             }
 
             Outcome("Repository", "ok", $"branch '{used}' in {folder}");

@@ -26,6 +26,9 @@ public sealed class InstallRunner
 
     // Installs packages with winget.
     private readonly WingetInstaller _winget;
+
+    // Installs and checks Visual Studio, the way the old setup script did.
+    private readonly VisualStudioSetup _visualStudio;
     #endregion
 
     #region Constructors
@@ -38,6 +41,7 @@ public sealed class InstallRunner
         ArgumentNullException.ThrowIfNull(runner);
         _runner = runner;
         _winget = new WingetInstaller(runner);
+        _visualStudio = new VisualStudioSetup(runner, _winget);
     }
     #endregion
 
@@ -68,12 +72,30 @@ public sealed class InstallRunner
                 continue;
             }
 
+            if (item.Kind == InstallKind.VisualStudio)
+            {
+                try
+                {
+                    await _visualStudio.ConfirmAsync(item, reporter, cancellationToken);
+                }
+                catch (DatabankException ex)
+                {
+                    reporter.Outcome(name, "failed", ex.Message);
+                    failures.Add(ex.Message);
+                }
+
+                RefreshPath();
+                continue;
+            }
+
             reporter.Step($"Installing {name}");
             try
             {
-                var installedNow = item.Kind == InstallKind.Msys2
-                    ? await InstallMsys2Async(item, reporter, cancellationToken)
-                    : await _winget.InstallAsync(item.WingetId!, SetupErrorCode.InstallFailed, cancellationToken);
+                var installedNow = item.Kind switch
+                {
+                    InstallKind.Msys2 => await InstallMsys2Async(item, reporter, cancellationToken),
+                    _ => await _winget.InstallAsync(item.WingetId!, SetupErrorCode.InstallFailed, cancellationToken),
+                };
 
                 reporter.Outcome(name, installedNow ? "ok" : "skipped", installedNow ? "installed" : "already installed");
             }

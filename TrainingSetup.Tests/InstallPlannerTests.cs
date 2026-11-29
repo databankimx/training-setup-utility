@@ -107,9 +107,50 @@ public class InstallPlannerTests
             Assert.That(items.Single(item => item.Name == "mystery").DisplayName, Is.EqualTo("mystery"));
         });
     }
+
+    /// <summary>
+    /// Verifies that an install with workloads is planned as Visual Studio, with its known winget ID and its workloads.
+    /// </summary>
+    [Test]
+    public void Plan_VisualStudioWithWorkloads_IsVisualStudioWithWorkloads()
+    {
+        var config = SetupConfigParser.Parse(VisualStudioConfigJson);
+
+        var item = InstallPlanner.Plan(config).Single();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(item.Kind, Is.EqualTo(InstallKind.VisualStudio));
+            Assert.That(item.WingetId, Is.EqualTo("Microsoft.VisualStudio.Community"));
+            Assert.That(item.Pinned, Is.EqualTo("17"));
+            Assert.That(item.DisplayName, Is.EqualTo("Visual Studio"));
+            Assert.That(item.Workloads, Is.EqualTo(new[] { "Microsoft.VisualStudio.Workload.ManagedDesktop", "Microsoft.Net.Component.4.8.TargetingPack" }));
+        });
+    }
     #endregion
 
     #region Test Data
+    // A setup.json with only a Visual Studio install, which is required and has two workloads.
+    private const string VisualStudioConfigJson = """
+        {
+          "schemaVersion": 3,
+          "name": "training-example",
+          "folder": "training-example",
+          "repoUrl": "https://github.com/databankimx/training-example.git",
+          "branch": "main",
+          "runTests": false,
+          "installs": {
+            "visualStudio": {
+              "install": true,
+              "required": true,
+              "description": "Visual Studio Community",
+              "pinned": "17",
+              "workloads": [ "Microsoft.VisualStudio.Workload.ManagedDesktop", "Microsoft.Net.Component.4.8.TargetingPack" ]
+            }
+          }
+        }
+        """;
+
     // A setup.json with a required install, selected installs with a known winget ID, an MSYS2 root, and an unknown name,
     // and an install that is not selected.
     private const string ConfigJson = """

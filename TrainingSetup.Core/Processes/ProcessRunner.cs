@@ -34,7 +34,11 @@ public sealed class ProcessRunner : IProcessRunner
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
-            WorkingDirectory = request.WorkingDirectory ?? string.Empty
+            WorkingDirectory = request.WorkingDirectory ?? string.Empty,
+
+            // Programs such as node and git write UTF-8. Without this, .NET decodes them with the ANSI code page, so symbols like ℹ and curly quotes garble.
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
         };
 
         foreach (var argument in request.Arguments)

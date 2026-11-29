@@ -63,5 +63,11 @@ public sealed class InstallSettings
     /// </summary>
     [JsonPropertyName("packages")]
     public List<string> Packages { get; init; } = [];
+
+    /// <summary>
+    /// The Visual Studio workload IDs to install, for the visualStudio install, such as <c>Microsoft.VisualStudio.Workload.ManagedDesktop</c>.
+    /// </summary>
+    [JsonPropertyName("workloads")]
+    public List<string> Workloads { get; init; } = [];
     #endregion
 }
