@@ -101,6 +101,9 @@ public partial class MainWindow : Window, ISetupReporter
     // Whether the base directory passed its checks, so setup can start.
     private bool _baseDirectoryValid;
 
+    // Whether the Git name and email are valid, so setup can start.
+    private bool _identityValid;
+
     // Whether a setup run is in progress. Only one run can start at a time.
     private bool _setupRunning;
     #endregion
@@ -121,6 +124,9 @@ public partial class MainWindow : Window, ISetupReporter
             "repositories.json");
         _github = new GitHubClient(GitHubHttp);
         _tutorials = new TutorialListService(_github, new RepositoryListCache(cachePath), Organization);
+
+        GitNameBox.TextChanged += GitIdentityBox_TextChanged;
+        GitEmailBox.TextChanged += GitIdentityBox_TextChanged;
 
         ThemeToggle.IsChecked = IsWindowsLightTheme();
         _themeReady = true;
@@ -197,6 +203,7 @@ public partial class MainWindow : Window, ISetupReporter
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         await LoadListAsync(forceRefresh: false);
+        await PrefillGitIdentityAsync();
     }
 
     // Turns the light theme on when the toggle is checked.
@@ -312,6 +319,19 @@ public partial class MainWindow : Window, ISetupReporter
                 repository.DefaultBranch,
                 name => ConfirmDefaultBranch(requested, name),
                 this);
+
+            Stage("Git identity");
+            await _git.SetLocalIdentityAsync(folder, GitNameBox.Text, GitEmailBox.Text);
+
+            Stage("Verify");
+            await _git.VerifyCheckoutAsync(folder, used);
+            if (!File.Exists(Path.Combine(folder, "setup.json")))
+            {
+                throw SetupExceptionFactory.Create(
+                    SetupErrorCode.RepositoryStateConflict,
+                    "setup.json is missing from the tutorial folder.");
+            }
+
             Outcome("Repository", "ok", $"branch '{used}' in {folder}");
         }
         catch (DatabankException ex)
@@ -442,6 +462,7 @@ public partial class MainWindow : Window, ISetupReporter
     {
         OptionsPanel.Children.Clear();
         OptionsExpander.Visibility = Visibility.Visible;
+        OptionsExpander.IsExpanded = false;
         foreach (var (name, settings) in config.Installs.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
         {
             OptionsPanel.Children.Add(InstallBox(name, settings));
@@ -572,6 +593,8 @@ public partial class MainWindow : Window, ISetupReporter
         ThemeToggle.IsEnabled = enabled;
         VerboseCheckBox.IsEnabled = enabled;
         OptionsExpander.IsEnabled = enabled;
+        GitNameBox.IsEnabled = enabled;
+        GitEmailBox.IsEnabled = enabled;
         OptionsPanel.IsEnabled = enabled;
         BranchComboBox.IsEnabled = enabled && BranchComboBox.Items.Count > 0;
     }
@@ -609,7 +632,37 @@ public partial class MainWindow : Window, ISetupReporter
             && _baseDirectoryValid
             && TutorialsComboBox.SelectedItem is GitHubRepository
             && BranchComboBox.SelectedItem is string
-            && _config is not null;
+            && _config is not null
+            && _identityValid;
+    }
+
+    // Fills the Git name and email from the learner's global Git settings, when Git is installed and the boxes are empty.
+    private async Task PrefillGitIdentityAsync()
+    {
+        if (!await _git.IsInstalledAsync())
+        {
+            return;
+        }
+
+        var (name, email) = await _git.GetGlobalIdentityAsync();
+        if (string.IsNullOrEmpty(GitNameBox.Text) && name is not null)
+        {
+            GitNameBox.Text = name;
+        }
+
+        if (string.IsNullOrEmpty(GitEmailBox.Text) && email is not null)
+        {
+            GitEmailBox.Text = email;
+        }
+    }
+
+    // Checks the Git name and email each time either changes, and shows what is wrong with them.
+    private void GitIdentityBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        var problems = GitIdentityValidator.Validate(GitNameBox.Text, GitEmailBox.Text);
+        _identityValid = problems.Count == 0;
+        IdentityText.Text = string.Join(" ", problems);
+        UpdateSetupButton();
     }
 
     // Asks the learner whether to create the base directory when it does not exist yet.

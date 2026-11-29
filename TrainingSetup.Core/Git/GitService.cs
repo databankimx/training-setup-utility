@@ -204,6 +204,66 @@ public sealed class GitService
             cancellationToken,
             "checkout", "-b", branch, "--track", $"origin/{branch}");
     }
+
+    /// <summary>
+    /// Reads the Git user name and email from the learner's global settings. A value that is not set is null.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The global user name and email.</returns>
+    public async Task<(string? Name, string? Email)> GetGlobalIdentityAsync(CancellationToken cancellationToken = default)
+    {
+        var name = await RunGitAsync(null, cancellationToken, "config", "--global", "user.name");
+        var email = await RunGitAsync(null, cancellationToken, "config", "--global", "user.email");
+        return (ValueOf(name), ValueOf(email));
+    }
+
+    /// <summary>
+    /// Writes the user name and email to the repository's local config, so commits made there carry this identity.
+    /// </summary>
+    /// <param name="folder">The tutorial folder.</param>
+    /// <param name="name">The user name.</param>
+    /// <param name="email">The email address.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    public async Task SetLocalIdentityAsync(string folder, string name, string email, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(email);
+
+        await RunCheckedAsync("config", folder, cancellationToken, "config", "user.name", name.Trim());
+        await RunCheckedAsync("config", folder, cancellationToken, "config", "user.email", email.Trim());
+    }
+
+    /// <summary>
+    /// Checks that the checkout is at the tip of origin/branch and has no changes. Setup stops when either check fails.
+    /// </summary>
+    /// <param name="folder">The tutorial folder.</param>
+    /// <param name="branch">The branch the folder should match.</param>
+    /// <param name="cancellationToken">Cancels the checks.</param>
+    /// <exception cref="Databank.Models.DatabankException">HEAD is not origin/branch, or the working tree has changes.</exception>
+    public async Task VerifyCheckoutAsync(string folder, string branch, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        ArgumentException.ThrowIfNullOrWhiteSpace(branch);
+
+        var head = await RunGitAsync(folder, cancellationToken, "rev-parse", "HEAD");
+        var remote = await RunGitAsync(folder, cancellationToken, "rev-parse", $"origin/{branch}");
+        if (head.ExitCode != 0 || remote.ExitCode != 0
+            || !string.Equals(head.Output.Trim(), remote.Output.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            throw SetupExceptionFactory.Create(
+                SetupErrorCode.RepositoryStateConflict,
+                $"The folder is not at the tip of origin/{branch}, so setup stopped. Check the folder before trying again.");
+        }
+
+        var status = await RunGitAsync(folder, cancellationToken, "status", "--porcelain");
+        if (status.ExitCode != 0 || !string.IsNullOrWhiteSpace(status.Output))
+        {
+            throw SetupExceptionFactory.Create(
+                SetupErrorCode.RepositoryStateConflict,
+                "The folder has uncommitted changes, so setup stopped. Commit or discard them before trying again.");
+        }
+    }
     #endregion
 
     #region Private Methods
@@ -235,6 +295,10 @@ public sealed class GitService
                 $"git {operation} failed with exit code {result.ExitCode}. {LastPartOf(result.Output)}");
         }
     }
+
+    // Returns the trimmed output of a git call that succeeded and printed something, or null otherwise.
+    private static string? ValueOf(ProcessResult result) =>
+        result.ExitCode == 0 && !string.IsNullOrWhiteSpace(result.Output) ? result.Output.Trim() : null;
 
     // Returns the end of the output, where git puts its error message.
     private static string LastPartOf(string output)

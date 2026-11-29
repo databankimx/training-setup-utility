@@ -99,35 +99,68 @@
                       Margin="0,12,0,0"
                       VerticalScrollBarVisibility="Auto">
         <StackPanel>
-            <ComboBox x:Name="TutorialsComboBox"
-                      Margin="0,0,0,12"
-                      DisplayMemberPath="Name"
-                      SelectionChanged="TutorialsComboBox_SelectionChanged" />
+            <!-- The tutorial and the base directory share a row. Tutorial names are short, so the tutorial column is fixed. -->
+            <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="300" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
 
-            <TextBlock Text="Base directory" Margin="0,0,0,4" />
-            <DockPanel Margin="0,0,0,8" LastChildFill="True">
-                <Button x:Name="BrowseButton"
-                        Content="Browse..."
-                        Padding="12,4"
-                        Margin="8,0,0,0"
-                        DockPanel.Dock="Right"
-                        Click="BrowseButton_Click" />
-                <TextBox x:Name="BaseDirectoryBox"
-                         Text="C:\Development\training" />
-            </DockPanel>
+                <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                    <TextBlock Text="Tutorial" Margin="0,0,0,4" />
+                    <ComboBox x:Name="TutorialsComboBox"
+                              DisplayMemberPath="Name"
+                              SelectionChanged="TutorialsComboBox_SelectionChanged" />
+                </StackPanel>
 
-            <TextBlock Text="Branch" Margin="0,0,0,4" />
-            <ComboBox x:Name="BranchComboBox"
-                      Width="260"
-                      HorizontalAlignment="Left"
-                      IsEnabled="False"
-                      SelectionChanged="BranchComboBox_SelectionChanged" />
+                <StackPanel Grid.Column="1">
+                    <TextBlock Text="Base directory" Margin="0,0,0,4" />
+                    <DockPanel LastChildFill="True">
+                        <Button x:Name="BrowseButton"
+                                Content="Browse..."
+                                Padding="12,4"
+                                Margin="8,0,0,0"
+                                DockPanel.Dock="Right"
+                                Click="BrowseButton_Click" />
+                        <TextBox x:Name="BaseDirectoryBox"
+                                 Text="C:\Development\training" />
+                    </DockPanel>
+                </StackPanel>
+            </Grid>
+
+            <!-- Branch and the Git identity share a row. The identity is written to the tutorial repository after setup. -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="300" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                    <TextBlock Text="Branch" Margin="0,0,0,4" />
+                    <ComboBox x:Name="BranchComboBox"
+                              IsEnabled="False"
+                              SelectionChanged="BranchComboBox_SelectionChanged" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Margin="0,0,16,0">
+                    <TextBlock Text="Git name" Margin="0,0,0,4" />
+                    <TextBox x:Name="GitNameBox" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="Git email" Margin="0,0,0,4" />
+                    <TextBox x:Name="GitEmailBox" />
+                </StackPanel>
+            </Grid>
+
+            <TextBlock x:Name="IdentityText" Margin="0,4,0,0" TextWrapping="Wrap" />
             <TextBlock x:Name="BranchWarningText" Margin="0,4,0,0" TextWrapping="Wrap" />
 
             <!-- Options from the chosen branch's setup.json. Hidden when there is no setup.json, and collapsible to give the output room. -->
             <Expander x:Name="OptionsExpander"
                       Header="Installs and options"
-                      IsExpanded="True"
+                      IsExpanded="False"
                       Margin="0,8,0,0"
                       Visibility="Collapsed">
                 <StackPanel Margin="0,8,0,0">
