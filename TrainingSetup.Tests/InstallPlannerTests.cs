@@ -109,6 +109,25 @@ public class InstallPlannerTests
     }
 
     /// <summary>
+    /// Verifies that the maven install is planned as Maven, with its root and its archive url, and no winget ID.
+    /// </summary>
+    [Test]
+    public void Plan_MavenWithUrl_IsMavenWithRootAndUrl()
+    {
+        var config = SetupConfigParser.Parse(MavenConfigJson);
+
+        var item = InstallPlanner.Plan(config).Single();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(item.Kind, Is.EqualTo(InstallKind.Maven));
+            Assert.That(item.WingetId, Is.Null);
+            Assert.That(item.Root, Is.EqualTo(@"C:\Tools"));
+            Assert.That(item.Url, Is.EqualTo("https://repo1.maven.org/maven2/org/apache/maven/apache-maven/3.10.0/apache-maven-3.10.0-bin.zip"));
+        });
+    }
+
+    /// <summary>
     /// Verifies that an install with workloads is planned as Visual Studio, with its known winget ID and its workloads.
     /// </summary>
     [Test]
@@ -130,6 +149,28 @@ public class InstallPlannerTests
     #endregion
 
     #region Test Data
+    // A setup.json with only a Maven install, which is required and has a root and a url.
+    private const string MavenConfigJson = """
+        {
+          "schemaVersion": 3,
+          "name": "training-example",
+          "folder": "training-example",
+          "repoUrl": "https://github.com/databankimx/training-example.git",
+          "branch": "main",
+          "runTests": false,
+          "installs": {
+            "maven": {
+              "install": true,
+              "required": true,
+              "description": "Apache Maven 3.10.0",
+              "pinned": "3.10.0",
+              "root": "C:\\Tools",
+              "url": "https://repo1.maven.org/maven2/org/apache/maven/apache-maven/3.10.0/apache-maven-3.10.0-bin.zip"
+            }
+          }
+        }
+        """;
+
     // A setup.json with only a Visual Studio install, which is required and has two workloads.
     private const string VisualStudioConfigJson = """
         {

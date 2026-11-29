@@ -16,6 +16,11 @@ public enum InstallKind
     Msys2,
 
     /// <summary>
+    /// Apache Maven: downloaded from its url, checked against its SHA-1 file, and extracted to its root folder.
+    /// </summary>
+    Maven,
+
+    /// <summary>
     /// Visual Studio: installed with winget, with the workloads the tutorial uses passed to the Visual Studio installer.
     /// </summary>
     VisualStudio,

@@ -396,8 +396,136 @@ public class StepRunnerTests
             Assert.That(failures, Is.Empty);
             Assert.That(request.FileName, Is.EqualTo(FakeMsBuild));
             Assert.That(request.Arguments, Is.EqualTo(new[] { solution, "/t:Restore", "/nologo", "/v:minimal" }));
-            Assert.That(reporter.Outcomes, Is.EqualTo(new[] { "Restore the solution:ok:done" }));
+            Assert.That(reporter.Outcomes, Is.EqualTo(new[] { "Restore the solution:ok:restored DataBank.DeveloperTraining.sln" }));
         });
+    }
+
+    /// <summary>
+    /// Verifies that a restore that cannot find packages on a private feed is a warning that names them, so the run goes on.
+    /// </summary>
+    [Test]
+    public async Task RunAsync_MsBuildRestoreMissingFeedPackages_IsWarningNotFailure()
+    {
+        var solution = Path.GetFullPath(Path.Combine(_repo, "DataBank.DeveloperTraining.sln"));
+        File.WriteAllText(solution, string.Empty);
+        var runner = new FakeProcessRunner();
+        runner.Reply(
+            $"{solution} /t:Restore /nologo /v:minimal",
+            1,
+            "error NU1101: Unable to find package Hyland.Unity. No packages exist with this id\nerror NU1101: Unable to find package Hyland.Unity.v25. No packages exist");
+        var reporter = new CollectingReporter();
+
+        var failures = await new StepRunner(runner, msbuildLocator: () => FakeMsBuild)
+            .RunAsync(new[] { MsBuildRestoreStep() }, _repo, Array.Empty<string>(), reporter);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(failures, Is.Empty);
+            Assert.That(reporter.Outcomes.Single(), Does.StartWith("Restore the solution:warning:restore couldn't find these NuGet packages: Hyland.Unity, Hyland.Unity.v25."));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that a restore that fails for any other reason is a failure.
+    /// </summary>
+    [Test]
+    public async Task RunAsync_MsBuildRestoreOtherError_IsFailure()
+    {
+        var solution = Path.GetFullPath(Path.Combine(_repo, "DataBank.DeveloperTraining.sln"));
+        File.WriteAllText(solution, string.Empty);
+        var runner = new FakeProcessRunner();
+        runner.Reply($"{solution} /t:Restore /nologo /v:minimal", 1, "error MSB4019: The imported project was not found.");
+
+        var failures = await new StepRunner(runner, msbuildLocator: () => FakeMsBuild)
+            .RunAsync(new[] { MsBuildRestoreStep() }, _repo, Array.Empty<string>(), new CollectingReporter());
+
+        Assert.That(failures.Single(), Does.Contain("msbuild exited with 1"));
+    }
+
+    /// <summary>
+    /// Verifies that a check file above the step's folder, but still inside the tutorial, counts as already done.
+    /// </summary>
+    [Test]
+    public async Task RunAsync_CheckFileAboveStepFolderInsideRepo_IsSkipped()
+    {
+        var checkFile = Path.Combine(_repo, "resources", "natives", "jcef.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(checkFile)!);
+        File.WriteAllText(checkFile, string.Empty);
+        var step = new SetupStep
+        {
+            Name = "Fetch the natives",
+            Type = "command",
+            Folder = "lesson-runner",
+            Check = "..\\resources\\natives\\jcef.dll",
+            Exe = "java",
+            Args = ["--fetch-natives"],
+        };
+        var runner = new FakeProcessRunner();
+        var reporter = new CollectingReporter();
+
+        var failures = await new StepRunner(runner, jdkLocator: () => null).RunAsync(new[] { step }, _repo, Array.Empty<string>(), reporter);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(failures, Is.Empty);
+            Assert.That(runner.Requests, Is.Empty);
+            Assert.That(reporter.Outcomes, Is.EqualTo(new[] { "Fetch the natives:skipped:already done" }));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that an installed JDK is set as JAVA_HOME for the program, with its bin folder at the front of PATH.
+    /// </summary>
+    [Test]
+    public async Task RunAsync_JdkFound_SetsJavaHomeAndPutsItsBinFirst()
+    {
+        var runner = new FakeProcessRunner();
+        runner.Reply("ci", 0);
+        const string jdk = @"C:\fake\jdk-25";
+
+        await new StepRunner(runner, npmLocator: () => FakeNpm, jdkLocator: () => jdk)
+            .RunAsync(new[] { NpmStep() }, _repo, new[] { "node" }, new CollectingReporter());
+
+        var environment = runner.Requests.Single().Environment!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(environment["JAVA_HOME"], Is.EqualTo(jdk));
+            Assert.That(environment["Path"], Does.StartWith(@"C:\fake\nodejs;C:\fake\jdk-25\bin;"));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that a verify-hashes step passes when every file matches the approved hash and no other file is in the folder.
+    /// </summary>
+    [Test]
+    public async Task RunAsync_VerifyHashesMatches_IsOk()
+    {
+        var folder = WriteHelloFile("native.dll", "hello");
+        var reporter = new CollectingReporter();
+
+        var failures = await new StepRunner(new FakeProcessRunner(), jdkLocator: () => null).RunAsync(
+            new[] { VerifyHashesStep("resources\\natives\\natives.sha256") }, _repo, Array.Empty<string>(), reporter);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(failures, Is.Empty);
+            Assert.That(reporter.Outcomes.Single(), Does.StartWith("Verify the natives:ok:1 file(s) match"));
+            Assert.That(File.Exists(Path.Combine(folder, "natives.sha256")), Is.True);
+        });
+    }
+
+    /// <summary>
+    /// Verifies that a file that changed after it was approved is a failure, and is named.
+    /// </summary>
+    [Test]
+    public async Task RunAsync_VerifyHashesChangedFile_ReportsFailure()
+    {
+        WriteHelloFile("native.dll", "changed");
+
+        var failures = await new StepRunner(new FakeProcessRunner(), jdkLocator: () => null).RunAsync(
+            new[] { VerifyHashesStep("resources\\natives\\natives.sha256") }, _repo, Array.Empty<string>(), new CollectingReporter());
+
+        Assert.That(failures.Single(), Does.Contain("changed: native.dll"));
     }
 
     /// <summary>
@@ -549,6 +677,25 @@ public class StepRunnerTests
     #region Test Data
     // The npm.cmd the npm tests use. It does not need to exist, because the fake runner does not start it.
     private const string FakeNpm = @"C:\fake\nodejs\npm.cmd";
+
+    // Writes a file into resources\natives in the tutorial folder, with its approved hash in natives.sha256 beside it (the SHA-256 of "hello").
+    // Returns the folder.
+    private string WriteHelloFile(string name, string content)
+    {
+        var folder = Path.Combine(_repo, "resources", "natives");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, name), content);
+        File.WriteAllText(Path.Combine(folder, "natives.sha256"), "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824  " + name + "\n");
+        return folder;
+    }
+
+    // A verify-hashes step that checks the manifest at the given path.
+    private static SetupStep VerifyHashesStep(string manifest) => new()
+    {
+        Name = "Verify the natives",
+        Type = "verify-hashes",
+        Manifest = manifest,
+    };
 
     // The MSBuild.exe and dotnet.exe the build tests use. They do not need to exist, for the same reason.
     private const string FakeMsBuild = @"C:\fake\vs2022\MSBuild.exe";

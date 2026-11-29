@@ -69,5 +69,11 @@ public sealed class InstallSettings
     /// </summary>
     [JsonPropertyName("workloads")]
     public List<string> Workloads { get; init; } = [];
+
+    /// <summary>
+    /// The download address of the install's archive, for the maven install.
+    /// </summary>
+    [JsonPropertyName("url")]
+    public string? Url { get; init; }
     #endregion
 }

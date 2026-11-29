@@ -1,5 +1,6 @@
 #region Using Directives
 using System.ComponentModel;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Databank.Models;
 using TrainingSetup.Core.Errors;
@@ -14,7 +15,7 @@ namespace TrainingSetup.Core.Steps;
 /// Runs the steps section of a repository's setup.json, as the standard user, in order.
 /// </summary>
 /// <remarks>
-/// <c>command</c>, <c>write-file</c>, <c>npm</c>, <c>npm-run</c>, <c>python-venv</c>, <c>msbuild-restore</c>, and <c>dotnet-build</c> steps run so far. Other step types are reported as warnings until their runners are added.
+/// <c>command</c>, <c>write-file</c>, <c>npm</c>, <c>npm-run</c>, <c>python-venv</c>, <c>msbuild-restore</c>, <c>dotnet-build</c>, and <c>verify-hashes</c> steps run so far. Other step types are reported as warnings until their runners are added.
 /// </remarks>
 public sealed class StepRunner
 {
@@ -39,6 +40,9 @@ public sealed class StepRunner
 
     // Finds dotnet.exe.
     private readonly Func<string?> _dotnetLocator;
+
+    // Finds the JDK folder, which is set as JAVA_HOME for every program in the run.
+    private readonly Func<string?> _jdkLocator;
     #endregion
 
     #region Constructors
@@ -55,7 +59,8 @@ public sealed class StepRunner
         Func<string?>? npmLocator = null,
         Func<string?>? pythonLocator = null,
         Func<string?>? msbuildLocator = null,
-        Func<string?>? dotnetLocator = null)
+        Func<string?>? dotnetLocator = null,
+        Func<string?>? jdkLocator = null)
     {
         ArgumentNullException.ThrowIfNull(runner);
         _runner = runner;
@@ -63,6 +68,7 @@ public sealed class StepRunner
         _pythonLocator = pythonLocator ?? FindPython;
         _msbuildLocator = msbuildLocator ?? FindMsBuild;
         _dotnetLocator = dotnetLocator ?? FindDotnet;
+        _jdkLocator = jdkLocator ?? FindJdk;
     }
     #endregion
 
@@ -121,6 +127,7 @@ public sealed class StepRunner
                     "python-venv" => await RunPythonVenvStepAsync(step, repoFolder, reporter, cancellationToken),
                     "msbuild-restore" => await RunMsBuildRestoreAsync(step, repoFolder, reporter, cancellationToken),
                     "dotnet-build" => await RunDotnetBuildAsync(step, repoFolder, reporter, cancellationToken),
+                    "verify-hashes" => VerifyHashes(step, repoFolder),
                     _ => ("warning", $"step type '{step.Type}' is not supported by this app yet"),
                 };
 
@@ -155,7 +162,8 @@ public sealed class StepRunner
         }
 
         var folder = ResolveInside(repoFolder, step.Folder ?? ".");
-        if (step.Check is not null && File.Exists(ResolveInside(folder, step.Check)))
+        // The check is relative to the step's folder, but may climb out of it as long as it stays inside the tutorial folder.
+        if (step.Check is not null && File.Exists(ResolveInside(repoFolder, Path.Combine(step.Folder ?? ".", step.Check))))
         {
             return ("skipped", "already done");
         }
@@ -308,15 +316,36 @@ public sealed class StepRunner
             return ("failed", $"{step.Solution} was not found.");
         }
 
-        return await RunProcessAsync(
-            msbuild,
-            [solution, "/t:Restore", "/nologo", "/v:minimal"],
-            folder,
-            Array.Empty<string>(),
-            "msbuild",
-            $"msbuild {step.Solution} /t:Restore",
-            reporter,
+        reporter.Detail($"running msbuild {step.Solution} /t:Restore in {folder}");
+        var gate = new object();
+        var result = await _runner.RunAsync(
+            new ProcessRequest(msbuild, [solution, "/t:Restore", "/nologo", "/v:minimal"], folder),
+            line =>
+            {
+                lock (gate)
+                {
+                    reporter.Detail(line);
+                }
+            },
             cancellationToken);
+
+        if (result.ExitCode == 0)
+        {
+            return ("ok", $"restored {step.Solution}");
+        }
+
+        // NuGet names each package it couldn't find. Those usually come from a private feed (such as the DataBank feed) that isn't
+        // configured, or that this account can't read. The script treats this as a warning and lists the packages, so the run goes on.
+        var missing = System.Text.RegularExpressions.Regex.Matches(result.Output, @"Unable to find package (\S+?)\. ")
+            .Select(match => match.Groups[1].Value)
+            .Distinct()
+            .ToList();
+        if (missing.Count > 0)
+        {
+            return ("warning", $"restore couldn't find these NuGet packages: {string.Join(", ", missing)}. They usually come from a private feed that isn't configured or can't be read. Check the feed's NuGet source and your access, then run this setup again.");
+        }
+
+        return ("failed", $"msbuild exited with {result.ExitCode}");
     }
 
     // Builds each project of a dotnet-build step with the SDK. The first project that fails ends the step.
@@ -415,6 +444,90 @@ public sealed class StepRunner
         return null;
     }
 
+    // Finds the Eclipse Temurin JDK 25 folder, newest first, as the Record the JDK step does. Null when none is installed.
+    private static string? FindJdk()
+    {
+        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Eclipse Adoptium");
+        if (!Directory.Exists(root))
+        {
+            return null;
+        }
+
+        return Directory.GetDirectories(root, "jdk-25*")
+            .OrderByDescending(folder => Path.GetFileName(folder), StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(folder => File.Exists(Path.Combine(folder, "bin", "java.exe")));
+    }
+
+    // Checks the files in a manifest's folder against the approved SHA-256 hashes, as the script did. A file that is missing or changed,
+    // or a file in the folder that is not on the list, is a problem. A list that cannot be read is a problem too.
+    private static (string Status, string Detail) VerifyHashes(SetupStep step, string repoFolder)
+    {
+        if (string.IsNullOrWhiteSpace(step.Manifest))
+        {
+            return ("failed", "the step has no manifest");
+        }
+
+        var manifest = ResolveInside(repoFolder, step.Manifest);
+        if (!File.Exists(manifest))
+        {
+            return ("failed", $"No approved hash list at {step.Manifest}.");
+        }
+
+        var folder = Path.GetDirectoryName(manifest)!;
+        var manifestName = Path.GetFileName(manifest);
+        var approved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in File.ReadAllLines(manifest))
+        {
+            if (line.Trim().Length == 0)
+            {
+                continue;
+            }
+
+            var parts = line.Split("  ", 2);
+            if (parts.Length != 2)
+            {
+                return ("failed", $"Malformed line in {step.Manifest}: {line}");
+            }
+
+            approved[parts[1].Replace('\\', '/')] = parts[0].ToLowerInvariant();
+        }
+
+        var problems = new List<string>();
+        foreach (var (relative, hash) in approved)
+        {
+            var path = Path.Combine(folder, relative.Replace('/', '\\'));
+            if (!File.Exists(path))
+            {
+                problems.Add($"missing: {relative}");
+                continue;
+            }
+
+            var actual = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+            if (actual != hash)
+            {
+                problems.Add($"changed: {relative}");
+            }
+        }
+
+        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(folder, file).Replace('\\', '/');
+            if (relative != manifestName && !approved.ContainsKey(relative))
+            {
+                problems.Add($"not approved: {relative}");
+            }
+        }
+
+        if (problems.Count == 0)
+        {
+            return ("ok", $"{approved.Count} file(s) match the approved hashes");
+        }
+
+        var shown = string.Join("; ", problems.Take(5));
+        var more = problems.Count > 5 ? $" and {problems.Count - 5} more" : string.Empty;
+        return ("failed", $"{problems.Count} problem(s): {shown}{more}.");
+    }
+
     // Finds dotnet.exe in the PATH folders, and in the default .NET folder.
     private static string? FindDotnet() =>
         FindOnPath("dotnet.exe", new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet") });
@@ -447,11 +560,20 @@ public sealed class StepRunner
     {
         reporter.Detail($"running {commandLine} in {folder}");
 
-        var path = string.Join(";", pathPrepend.Append(Environment.GetEnvironmentVariable("Path") ?? string.Empty));
-        var environment = new Dictionary<string, string> { ["Path"] = path };
+        // The JDK is set for every program in the run, as the script set JAVA_HOME, so Maven and java find it in every step.
+        var folders = pathPrepend.ToList();
+        var environment = new Dictionary<string, string>();
+        var jdk = _jdkLocator();
+        if (jdk is not null)
+        {
+            environment["JAVA_HOME"] = jdk;
+            folders.Add(Path.Combine(jdk, "bin"));
+        }
+
+        environment["Path"] = string.Join(";", folders.Append(Environment.GetEnvironmentVariable("Path") ?? string.Empty));
         var gate = new object();
         var result = await _runner.RunAsync(
-            new ProcessRequest(ResolveProgram(program, pathPrepend), arguments, folder, environment),
+            new ProcessRequest(ResolveProgram(program, folders), arguments, folder, environment),
             line =>
             {
                 lock (gate)

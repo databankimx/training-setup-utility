@@ -1,5 +1,8 @@
 #region Using Directives
 using System.ComponentModel;
+using System.IO.Compression;
+using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Databank.Models;
 using TrainingSetup.Core.Errors;
@@ -74,6 +77,8 @@ public sealed class InstallRunner
 
             if (item.Kind == InstallKind.VisualStudio)
             {
+                // Visual Studio installs can take a long time with no output, so the learner is told before the wait starts.
+                reporter.Step($"Installing {name}, this can take a long time with no other output");
                 try
                 {
                     await _visualStudio.ConfirmAsync(item, reporter, cancellationToken);
@@ -94,6 +99,7 @@ public sealed class InstallRunner
                 var installedNow = item.Kind switch
                 {
                     InstallKind.Msys2 => await InstallMsys2Async(item, reporter, cancellationToken),
+                    InstallKind.Maven => await InstallMavenAsync(item, cancellationToken),
                     _ => await _winget.InstallAsync(item.WingetId!, SetupErrorCode.InstallFailed, cancellationToken),
                 };
 
@@ -204,6 +210,55 @@ public sealed class InstallRunner
         }
 
         return installedNow;
+    }
+
+    // Downloads Maven's archive, checks it against the SHA-1 file published beside it, and extracts it to the root folder, as the script did.
+    // Returns whether this call installed it. Nothing is extracted unless the check passes.
+    private static async Task<bool> InstallMavenAsync(InstallItem item, CancellationToken cancellationToken)
+    {
+        var root = item.Root ?? @"C:\Tools";
+        if (Directory.Exists(root) && Directory.GetDirectories(root, "apache-maven-*").Any(folder => File.Exists(Path.Combine(folder, "bin", "mvn.cmd"))))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(item.Url))
+        {
+            throw SetupExceptionFactory.Create(SetupErrorCode.SetupJsonInvalid, "setup.json has no url for maven.");
+        }
+
+        Directory.CreateDirectory(root);
+        var zip = Path.Combine(Path.GetTempPath(), $"maven-{Guid.NewGuid():N}.zip");
+        try
+        {
+            using var http = new HttpClient();
+            await using (var download = await http.GetStreamAsync(item.Url, cancellationToken))
+            await using (var file = File.Create(zip))
+            {
+                await download.CopyToAsync(file, cancellationToken);
+            }
+
+            var expected = (await http.GetStringAsync(item.Url + ".sha1", cancellationToken)).Trim();
+            var actual = Convert.ToHexString(SHA1.HashData(await File.ReadAllBytesAsync(zip, cancellationToken)));
+            if (!expected.StartsWith(actual, StringComparison.OrdinalIgnoreCase))
+            {
+                throw SetupExceptionFactory.Create(SetupErrorCode.InstallFailed, "The Maven download failed its SHA-1 check. Nothing was installed.");
+            }
+
+            ZipFile.ExtractToDirectory(zip, root, overwriteFiles: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            throw SetupExceptionFactory.Create(SetupErrorCode.InstallFailed, $"Maven couldn't be downloaded or extracted to {root}: {ex.Message}", ex);
+        }
+        finally
+        {
+            if (File.Exists(zip))
+            {
+                File.Delete(zip);
+            }
+        }
     }
 
     // Rebuilds PATH from the machine and user values, so programs installed during this run can be found.

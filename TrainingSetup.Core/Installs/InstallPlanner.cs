@@ -55,6 +55,12 @@ public static class InstallPlanner
     // Uses the setup.json winget ID, or the known one. An install with neither is unsupported. An install with a root is MSYS2.
     private static InstallItem ToItem(string name, InstallSettings settings)
     {
+        // Maven has no winget package. Its archive comes from setup.json's url, and it is extracted to its root (C:\Tools by default), as the script did.
+        if (string.Equals(name, "maven", StringComparison.OrdinalIgnoreCase))
+        {
+            return new InstallItem(name, InstallKind.Maven, null, settings.Extensions, settings.Root ?? @"C:\Tools", DisplayName: "Maven", Url: settings.Url);
+        }
+
         var wingetId = !string.IsNullOrWhiteSpace(settings.Winget)
             ? settings.Winget
             : KnownWingetIds.GetValueOrDefault(name);
