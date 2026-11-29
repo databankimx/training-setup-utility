@@ -51,5 +51,17 @@ public sealed class InstallSettings
     /// </summary>
     [JsonPropertyName("extensions")]
     public List<string> Extensions { get; init; } = [];
+
+    /// <summary>
+    /// The folder MSYS2 is installed to, for the msys2 install.
+    /// </summary>
+    [JsonPropertyName("root")]
+    public string? Root { get; init; }
+
+    /// <summary>
+    /// The MSYS2 packages to install with pacman, for the msys2 install.
+    /// </summary>
+    [JsonPropertyName("packages")]
+    public List<string> Packages { get; init; } = [];
     #endregion
 }

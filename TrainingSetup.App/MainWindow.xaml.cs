@@ -14,6 +14,7 @@ using TrainingSetup.Core.Errors;
 using TrainingSetup.Core.Git;
 using TrainingSetup.Core.GitHub;
 using TrainingSetup.Core.Installs;
+using TrainingSetup.Core.Integration;
 using TrainingSetup.Core.Logging;
 using TrainingSetup.Core.Models;
 using TrainingSetup.Core.Parsing;
@@ -366,6 +367,11 @@ public partial class MainWindow : Window, ISetupReporter
                 {
                     await _installRunner.InstallExtensionsAsync(extensions, this);
                 }
+
+                if (selected.Contains("vscode"))
+                {
+                    InstallVsCodeContextMenu();
+                }
             }
 
             // Running the tests is not built yet, so a ticked Run tests box is reported rather than silently ignored.
@@ -587,6 +593,27 @@ public partial class MainWindow : Window, ISetupReporter
         }
 
         Outcome("Git", "ok", "installed with winget");
+    }
+
+    // Adds "Open with Code" to the Explorer right-click menu for this user. It is written under HKEY_CURRENT_USER, so it runs as the standard user.
+    private void InstallVsCodeContextMenu()
+    {
+        var codeExe = VsCodeContextMenu.FindCodeExe();
+        if (codeExe is null)
+        {
+            Outcome("Open with Code", "warning", "Code.exe was not found, so the Open with Code menu entries were not added.");
+            return;
+        }
+
+        try
+        {
+            VsCodeContextMenu.Add(Registry.CurrentUser, codeExe);
+            Outcome("Open with Code", "ok", "added to the Explorer right-click menu for this user");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Outcome("Open with Code", "warning", "Couldn't add the Open with Code menu entries: " + ex.Message);
+        }
     }
 
     // Adds the machine and user PATH to this process, so a program installed just now can be found.

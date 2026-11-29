@@ -11,7 +11,7 @@ public sealed class SetupConfig
 {
     #region Properties
     /// <summary>
-    /// The schema version of the file. This app supports version 2.
+    /// The schema version of the file. This app supports version 3.
     /// </summary>
     [JsonPropertyName("schemaVersion")]
     public int SchemaVersion { get; init; }

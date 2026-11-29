@@ -1,5 +1,6 @@
 #region Using Directives
 using System.ComponentModel;
+using System.Text.RegularExpressions;
 using Databank.Models;
 using TrainingSetup.Core.Errors;
 using TrainingSetup.Core.Processes;
@@ -10,10 +11,15 @@ using TrainingSetup.Core.Winget;
 namespace TrainingSetup.Core.Installs;
 
 /// <summary>
-/// Runs the install pass: winget installs (run elevated) and VS Code extensions (run as the standard user).
+/// Runs the install pass: winget installs and MSYS2 installs (run elevated) and VS Code extensions (run as the standard user).
 /// </summary>
 public sealed class InstallRunner
 {
+    #region Constants
+    // A plain MSYS2 package name, such as mingw-w64-ucrt-x86_64-gcc. The names are passed to bash, so nothing else is allowed.
+    private static readonly Regex PackageName = new("^[a-z0-9][a-z0-9+._-]*$", RegexOptions.CultureInvariant);
+    #endregion
+
     #region Fields
     // Runs code.
     private readonly IProcessRunner _runner;
@@ -26,7 +32,7 @@ public sealed class InstallRunner
     /// <summary>
     /// Initializes a new instance of the <see cref="InstallRunner"/> class.
     /// </summary>
-    /// <param name="runner">Runs winget and code.</param>
+    /// <param name="runner">Runs winget, bash, and code.</param>
     public InstallRunner(IProcessRunner runner)
     {
         ArgumentNullException.ThrowIfNull(runner);
@@ -37,7 +43,7 @@ public sealed class InstallRunner
 
     #region Public Methods
     /// <summary>
-    /// Installs each item with winget, in order. A failed install is reported, and the pass goes on with the next one.
+    /// Installs each item in order. A failed install is reported, and the pass goes on with the next one.
     /// </summary>
     /// <param name="items">The items to install.</param>
     /// <param name="reporter">Receives the progress.</param>
@@ -63,7 +69,15 @@ public sealed class InstallRunner
             reporter.Step($"Installing {item.Name}");
             try
             {
-                await _winget.InstallAsync(item.WingetId!, SetupErrorCode.InstallFailed, cancellationToken);
+                if (item.Kind == InstallKind.Msys2)
+                {
+                    await InstallMsys2Async(item, cancellationToken);
+                }
+                else
+                {
+                    await _winget.InstallAsync(item.WingetId!, SetupErrorCode.InstallFailed, cancellationToken);
+                }
+
                 reporter.Outcome(item.Name, "ok", "Installed, or already present");
             }
             catch (DatabankException ex)
@@ -124,6 +138,40 @@ public sealed class InstallRunner
     #endregion
 
     #region Private Methods
+    // Installs MSYS2 with winget, then installs its packages with pacman inside its own bash.
+    // pacman -Sy refreshes the package list first, because a fresh MSYS2 has none.
+    private async Task InstallMsys2Async(InstallItem item, CancellationToken cancellationToken)
+    {
+        await _winget.InstallAsync(item.WingetId!, SetupErrorCode.InstallFailed, cancellationToken);
+
+        var bash = Path.Combine(item.Root!, "usr", "bin", "bash.exe");
+        if (!File.Exists(bash))
+        {
+            throw SetupExceptionFactory.Create(SetupErrorCode.InstallFailed, $"MSYS2 was not found at {item.Root}.");
+        }
+
+        var packages = item.Packages ?? [];
+        if (packages.Count == 0)
+        {
+            return;
+        }
+
+        var invalid = packages.FirstOrDefault(package => !PackageName.IsMatch(package));
+        if (invalid is not null)
+        {
+            throw SetupExceptionFactory.Create(SetupErrorCode.SetupJsonInvalid, $"'{invalid}' is not a valid MSYS2 package name.");
+        }
+
+        var command = "pacman -Sy --needed --noconfirm " + string.Join(" ", packages);
+        var result = await _runner.RunAsync(new ProcessRequest(bash, new[] { "-lc", command }), null, cancellationToken);
+        if (result.ExitCode != 0)
+        {
+            throw SetupExceptionFactory.Create(
+                SetupErrorCode.InstallFailed,
+                $"pacman exited with {result.ExitCode} while installing the MSYS2 packages.");
+        }
+    }
+
     // Rebuilds PATH from the machine and user values, so programs installed during this run can be found.
     private static void RefreshPath()
     {

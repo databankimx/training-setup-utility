@@ -23,7 +23,7 @@ public class InstallPlannerTests
 
         var items = InstallPlanner.Plan(config);
 
-        Assert.That(items.Select(item => item.Name), Is.EqualTo(new[] { "git", "msys2", "vcRuntime" }));
+        Assert.That(items.Select(item => item.Name), Is.EqualTo(new[] { "git", "msys2", "mystery", "vcRuntime" }));
     }
 
     /// <summary>
@@ -51,12 +51,31 @@ public class InstallPlannerTests
     {
         var config = SetupConfigParser.Parse(ConfigJson);
 
-        var item = InstallPlanner.Plan(config).Single(install => install.Name == "msys2");
+        var item = InstallPlanner.Plan(config).Single(install => install.Name == "mystery");
 
         Assert.Multiple(() =>
         {
             Assert.That(item.Kind, Is.EqualTo(InstallKind.Unsupported));
             Assert.That(item.WingetId, Is.Null);
+        });
+    }
+
+    /// <summary>
+    /// Verifies that an install with a root is planned as MSYS2, with its root and packages.
+    /// </summary>
+    [Test]
+    public void Plan_Msys2WithRoot_IsMsys2WithRootAndPackages()
+    {
+        var config = SetupConfigParser.Parse(ConfigJson);
+
+        var item = InstallPlanner.Plan(config).Single(install => install.Name == "msys2");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(item.Kind, Is.EqualTo(InstallKind.Msys2));
+            Assert.That(item.WingetId, Is.EqualTo("MSYS2.MSYS2"));
+            Assert.That(item.Root, Is.EqualTo("C:\\msys64"));
+            Assert.That(item.Packages, Is.EqualTo(new[] { "mingw-w64-ucrt-x86_64-gcc", "mingw-w64-ucrt-x86_64-cmake" }));
         });
     }
 
@@ -75,7 +94,7 @@ public class InstallPlannerTests
     #endregion
 
     #region Test Data
-    // A setup.json with a required install, a selected install with a known winget ID, an unsupported selected install,
+    // A setup.json with a required install, selected installs with a known winget ID, an MSYS2 root, and an unknown name,
     // and an install that is not selected.
     private const string ConfigJson = """
         {
@@ -88,7 +107,14 @@ public class InstallPlannerTests
           "installs": {
             "git": { "install": true, "required": true, "description": "Git", "winget": "Git.Git", "extensions": [ "ms-python.python" ] },
             "vcRuntime": { "install": true, "required": false, "description": "Visual C++ runtime" },
-            "msys2": { "install": true, "required": false, "description": "MSYS2" },
+            "msys2": {
+              "install": true,
+              "required": false,
+              "description": "MSYS2",
+              "root": "C:\\msys64",
+              "packages": [ "mingw-w64-ucrt-x86_64-gcc", "mingw-w64-ucrt-x86_64-cmake" ]
+            },
+            "mystery": { "install": true, "required": false, "description": "Something with no winget ID" },
             "vscode": { "install": false, "required": false, "description": "VS Code", "winget": "Microsoft.VisualStudioCode" }
           }
         }

@@ -11,6 +11,11 @@ public enum InstallKind
     Winget,
 
     /// <summary>
+    /// MSYS2: installed with winget, then its packages are installed with pacman.
+    /// </summary>
+    Msys2,
+
+    /// <summary>
     /// Not supported by the app yet. Setup reports it, and the learner installs it by hand.
     /// </summary>
     Unsupported

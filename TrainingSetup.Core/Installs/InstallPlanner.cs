@@ -15,6 +15,7 @@ public static class InstallPlanner
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["vcRuntime"] = "Microsoft.VCRedist.2015+.x64",
+            ["msys2"] = "MSYS2.MSYS2",
         };
     #endregion
 
@@ -37,16 +38,24 @@ public static class InstallPlanner
     #endregion
 
     #region Private Methods
-    // Uses the setup.json winget ID, or the known one, or marks the install unsupported.
+    // Uses the setup.json winget ID, or the known one. An install with neither is unsupported. An install with a root is MSYS2.
     private static InstallItem ToItem(string name, InstallSettings settings)
     {
         var wingetId = !string.IsNullOrWhiteSpace(settings.Winget)
             ? settings.Winget
             : KnownWingetIds.GetValueOrDefault(name);
 
-        return wingetId is null
-            ? new InstallItem(name, InstallKind.Unsupported, null, settings.Extensions)
-            : new InstallItem(name, InstallKind.Winget, wingetId, settings.Extensions);
+        if (wingetId is null)
+        {
+            return new InstallItem(name, InstallKind.Unsupported, null, settings.Extensions);
+        }
+
+        if (!string.IsNullOrWhiteSpace(settings.Root))
+        {
+            return new InstallItem(name, InstallKind.Msys2, wingetId, settings.Extensions, settings.Root, settings.Packages);
+        }
+
+        return new InstallItem(name, InstallKind.Winget, wingetId, settings.Extensions);
     }
     #endregion
 }
