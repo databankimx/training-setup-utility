@@ -17,6 +17,18 @@ public sealed class InstallSettings
     public bool Install { get; init; }
 
     /// <summary>
+    /// Whether this install is required. Required installs are always installed, and the learner cannot untick them.
+    /// </summary>
+    [JsonPropertyName("required")]
+    public bool Required { get; init; }
+
+    /// <summary>
+    /// What this install is for, shown to the learner beside its checkbox.
+    /// </summary>
+    [JsonPropertyName("description")]
+    public string Description { get; init; } = string.Empty;
+
+    /// <summary>
     /// The winget package ID used to install this tool, when it has one.
     /// </summary>
     [JsonPropertyName("winget")]

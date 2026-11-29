@@ -14,6 +14,8 @@ using TrainingSetup.Core.Errors;
 using TrainingSetup.Core.Git;
 using TrainingSetup.Core.GitHub;
 using TrainingSetup.Core.Logging;
+using TrainingSetup.Core.Models;
+using TrainingSetup.Core.Parsing;
 using TrainingSetup.Core.Preflight;
 using TrainingSetup.Core.Processes;
 using TrainingSetup.Core.Reporting;
@@ -56,6 +58,9 @@ public partial class MainWindow : Window, ISetupReporter
     // The address that tutorial repositories are cloned from. The owner and name are added to it.
     private const string RepositoryHost = "https://github.com/";
 
+    // The tag of the Run tests checkbox. The install checkboxes are tagged with their install names.
+    private const string RunTestsTag = "runTests";
+
     // The text shown when a run has finished.
     private const string DoneText = "Done - Select another tutorial or close.";
 
@@ -89,6 +94,9 @@ public partial class MainWindow : Window, ISetupReporter
 
     // Whether the theme toggle has been set to the Windows setting. Until then, its change events are ignored.
     private bool _themeReady;
+
+    // The setup.json of the chosen branch, or null when it is missing or invalid. Setup needs it.
+    private SetupConfig? _config;
 
     // Whether the base directory passed its checks, so setup can start.
     private bool _baseDirectoryValid;
@@ -210,10 +218,11 @@ public partial class MainWindow : Window, ISetupReporter
     }
 
     // Shows the warning when the chosen branch is not main, and enables setup once a branch is chosen.
-    private void BranchComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void BranchComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         UpdateBranchWarning();
         UpdateSetupButton();
+        await LoadSetupAsync();
     }
 
     // Checks the base directory each time it changes.
@@ -267,6 +276,8 @@ public partial class MainWindow : Window, ISetupReporter
             await EnsureGitAsync();
 
             Stage("Repository");
+            Detail($"Installs selected: {string.Join(", ", SelectedInstalls())}");
+            Detail($"Run tests: {RunTestsSelected()}");
             var used = await _sync.SyncAsync(
                 url,
                 requested,
@@ -355,6 +366,106 @@ public partial class MainWindow : Window, ISetupReporter
         }
     }
 
+    // Reads the setup.json of the chosen branch and shows its options. A missing or invalid file makes the branch unavailable.
+    private async Task LoadSetupAsync()
+    {
+        var repository = TutorialsComboBox.SelectedItem as GitHubRepository;
+        var branch = BranchComboBox.SelectedItem as string;
+        _config = null;
+        OptionsPanel.Children.Clear();
+        OptionsLabel.Visibility = Visibility.Collapsed;
+        UpdateSetupButton();
+
+        if (repository is null || branch is null)
+        {
+            return;
+        }
+
+        StatusText.Text = "Loading setup.json...";
+
+        try
+        {
+            var text = await _github.GetSetupJsonAsync(Organization, repository.Name, branch);
+            if (!IsStillSelected(repository, branch))
+            {
+                return;
+            }
+
+            _config = SetupConfigParser.Parse(text);
+            ShowOptions(_config);
+            StatusText.Text = string.Empty;
+        }
+        catch (DatabankException ex)
+        {
+            if (IsStillSelected(repository, branch))
+            {
+                StatusText.Text = $"Branch '{branch}' is not available: {ex.Message}";
+            }
+        }
+
+        UpdateSetupButton();
+    }
+
+    // True when the repository and branch are still the ones the learner has chosen.
+    private bool IsStillSelected(GitHubRepository repository, string branch) =>
+        TutorialsComboBox.SelectedItem == repository && BranchComboBox.SelectedItem as string == branch;
+
+    // Shows the label, one checkbox per install, and a Run tests checkbox. Required installs are ticked and locked.
+    private void ShowOptions(SetupConfig config)
+    {
+        OptionsPanel.Children.Clear();
+        OptionsLabel.Visibility = Visibility.Visible;
+        foreach (var (name, settings) in config.Installs.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            OptionsPanel.Children.Add(InstallBox(name, settings));
+        }
+
+        OptionsPanel.Children.Add(OptionBox("Run tests", config.RunTests, RunTestsTag));
+    }
+
+    // Creates one install checkbox, with the install's description under its name. Required installs are ticked and locked.
+    private static CheckBox InstallBox(string name, InstallSettings settings)
+    {
+        var content = new StackPanel();
+        content.Children.Add(new TextBlock
+        {
+            Text = settings.Required ? $"{name} (required)" : name,
+            FontWeight = FontWeights.SemiBold,
+        });
+        content.Children.Add(new TextBlock
+        {
+            Text = settings.Description,
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 300,
+            Opacity = 0.8,
+        });
+
+        return new CheckBox
+        {
+            Content = content,
+            IsChecked = settings.Required || settings.Install,
+            IsEnabled = !settings.Required,
+            Tag = name,
+            ToolTip = settings.Winget is null ? null : $"Winget package: {settings.Winget}",
+            Margin = new Thickness(0, 0, 20, 10),
+        };
+    }
+
+    // Creates one option checkbox.
+    private static CheckBox OptionBox(string text, bool isChecked, string tag) =>
+        new() { Content = text, IsChecked = isChecked, Tag = tag, Margin = new Thickness(0, 0, 20, 4) };
+
+    // The names of the installs whose checkboxes are ticked.
+    private IReadOnlyList<string> SelectedInstalls() =>
+        OptionsPanel.Children.OfType<CheckBox>()
+            .Where(box => box.IsChecked == true && (string)box.Tag != RunTestsTag)
+            .Select(box => (string)box.Tag)
+            .ToList();
+
+    // True when the Run tests checkbox is ticked.
+    private bool RunTestsSelected() =>
+        OptionsPanel.Children.OfType<CheckBox>().Any(box => box.IsChecked == true && (string)box.Tag == RunTestsTag);
+
     // Installs Git with winget when it is missing, then refreshes PATH so this process can find it.
     private async Task EnsureGitAsync()
     {
@@ -429,6 +540,7 @@ public partial class MainWindow : Window, ISetupReporter
         BaseDirectoryBox.IsEnabled = enabled;
         ThemeToggle.IsEnabled = enabled;
         VerboseCheckBox.IsEnabled = enabled;
+        OptionsPanel.IsEnabled = enabled;
         BranchComboBox.IsEnabled = enabled && BranchComboBox.Items.Count > 0;
     }
 
@@ -464,7 +576,8 @@ public partial class MainWindow : Window, ISetupReporter
         SetupButton.IsEnabled = !_setupRunning
             && _baseDirectoryValid
             && TutorialsComboBox.SelectedItem is GitHubRepository
-            && BranchComboBox.SelectedItem is string;
+            && BranchComboBox.SelectedItem is string
+            && _config is not null;
     }
 
     // Asks the learner whether to use the default branch when the chosen branch is not on origin.

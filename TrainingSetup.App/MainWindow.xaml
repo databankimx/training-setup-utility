@@ -119,6 +119,14 @@
                       SelectionChanged="BranchComboBox_SelectionChanged" />
             <TextBlock x:Name="BranchWarningText" Margin="0,4,0,0" TextWrapping="Wrap" />
 
+            <!-- Options from the chosen branch's setup.json: one checkbox per install, and Run tests. -->
+            <TextBlock x:Name="OptionsLabel"
+                       Margin="0,8,0,4"
+                       TextWrapping="Wrap"
+                       Visibility="Collapsed"
+                       Text="Installs and options for this tutorial. Untick a tool to skip it. Required tools are always installed. Hover over a tool to see its winget package." />
+            <WrapPanel x:Name="OptionsPanel" Margin="0,0,0,0" />
+
             <TextBlock x:Name="ValidationText" Margin="0,8,0,0" TextWrapping="Wrap" />
 
             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">

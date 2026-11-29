@@ -17,7 +17,7 @@ public class SetupConfigParserTests
     // Sample setup.json used by the parser tests. Matches the training-typescript file.
     private const string SampleJson = """
         {
-          "schemaVersion": 2,
+          "schemaVersion": 3,
           "name": "Working With TypeScript",
           "folder": "training-typescript",
           "repoUrl": "https://github.com/databankimx/training-typescript.git",
@@ -25,9 +25,9 @@ public class SetupConfigParserTests
           "baseDirectory": "C:\\Development\\training",
           "runTests": true,
           "installs": {
-            "git": { "install": true, "winget": "Git.Git" },
-            "node": { "install": true, "pinned": "24", "orNewer": true, "winget": "OpenJS.NodeJS.LTS" },
-            "vscode": { "install": true, "winget": "Microsoft.VisualStudioCode", "extensions": [] }
+            "git": { "install": true, "required": true, "description": "Git, used to download the tutorial.", "winget": "Git.Git" },
+            "node": { "install": true, "required": true, "description": "Node.js, used by the lesson runner.", "pinned": "24", "orNewer": true, "winget": "OpenJS.NodeJS.LTS" },
+            "vscode": { "install": true, "required": false, "description": "Visual Studio Code, the editor for this tutorial.", "winget": "Microsoft.VisualStudioCode", "extensions": [] }
           },
           "steps": [
             { "name": "npm packages", "type": "npm", "folder": ".", "command": "ci", "requires": [ "node" ] },
@@ -87,7 +87,7 @@ public class SetupConfigParserTests
     [Test]
     public void Parse_RejectsPlaceholderInName()
     {
-        const string json = """{ "schemaVersion": 2, "name": "<TUTORIAL>", "folder": "a", "repoUrl": "https://example.com/a.git", "branch": "main" }""";
+        const string json = """{ "schemaVersion": 3, "name": "<TUTORIAL>", "folder": "a", "repoUrl": "https://example.com/a.git", "branch": "main" }""";
 
         var exception = Assert.Throws<DatabankException>(() => SetupConfigParser.Parse(json));
 
@@ -101,11 +101,50 @@ public class SetupConfigParserTests
     [Test]
     public void Parse_RejectsMissingBranch()
     {
-        const string json = """{ "schemaVersion": 2, "name": "A", "folder": "a", "repoUrl": "https://example.com/a.git" }""";
+        const string json = """{ "schemaVersion": 3, "name": "A", "folder": "a", "repoUrl": "https://example.com/a.git" }""";
 
         var exception = Assert.Throws<DatabankException>(() => SetupConfigParser.Parse(json));
 
         Assert.That(exception!.Message, Does.Contain("'branch'"));
+    }
+
+    /// <summary>
+    /// Verifies that the required and description fields are read.
+    /// </summary>
+    [Test]
+    public void Parse_ReadsRequiredAndDescription()
+    {
+        var config = SetupConfigParser.Parse(SampleJson);
+
+        Assert.That(config.Installs["git"].Required, Is.True);
+        Assert.That(config.Installs["git"].Description, Is.EqualTo("Git, used to download the tutorial."));
+        Assert.That(config.Installs["vscode"].Required, Is.False);
+    }
+
+    /// <summary>
+    /// Verifies that an install without a description is rejected.
+    /// </summary>
+    [Test]
+    public void Parse_RejectsInstallWithoutDescription()
+    {
+        const string json = """{ "schemaVersion": 3, "name": "A", "folder": "a", "repoUrl": "https://example.com/a.git", "branch": "main", "installs": { "git": { "install": true, "required": true } } }""";
+
+        var exception = Assert.Throws<DatabankException>(() => SetupConfigParser.Parse(json));
+
+        Assert.That(exception!.Message, Does.Contain("'git'").And.Contain("description"));
+    }
+
+    /// <summary>
+    /// Verifies that a required install must be set to install.
+    /// </summary>
+    [Test]
+    public void Parse_RejectsRequiredInstallThatIsNotInstalled()
+    {
+        const string json = """{ "schemaVersion": 3, "name": "A", "folder": "a", "repoUrl": "https://example.com/a.git", "branch": "main", "installs": { "git": { "install": false, "required": true, "description": "Git." } } }""";
+
+        var exception = Assert.Throws<DatabankException>(() => SetupConfigParser.Parse(json));
+
+        Assert.That(exception!.Message, Does.Contain("required"));
     }
     #endregion
 }
