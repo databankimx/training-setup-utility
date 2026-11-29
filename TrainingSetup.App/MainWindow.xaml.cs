@@ -225,6 +225,12 @@ public partial class MainWindow : Window, ISetupReporter
         await LoadSetupAsync();
     }
 
+    // Limits the controls to 60% of the window height, so the output keeps room. Longer controls scroll.
+    private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        ControlsScroll.MaxHeight = System.Math.Max(200, ActualHeight * 0.6);
+    }
+
     // Checks the base directory each time it changes.
     private void BaseDirectoryBox_TextChanged(object sender, TextChangedEventArgs e)
     {
@@ -373,7 +379,7 @@ public partial class MainWindow : Window, ISetupReporter
         var branch = BranchComboBox.SelectedItem as string;
         _config = null;
         OptionsPanel.Children.Clear();
-        OptionsLabel.Visibility = Visibility.Collapsed;
+        OptionsExpander.Visibility = Visibility.Collapsed;
         UpdateSetupButton();
 
         if (repository is null || branch is null)
@@ -414,7 +420,7 @@ public partial class MainWindow : Window, ISetupReporter
     private void ShowOptions(SetupConfig config)
     {
         OptionsPanel.Children.Clear();
-        OptionsLabel.Visibility = Visibility.Visible;
+        OptionsExpander.Visibility = Visibility.Visible;
         foreach (var (name, settings) in config.Installs.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
         {
             OptionsPanel.Children.Add(InstallBox(name, settings));
@@ -440,7 +446,7 @@ public partial class MainWindow : Window, ISetupReporter
             Opacity = 0.8,
         });
 
-        return new CheckBox
+        var box = new CheckBox
         {
             Content = content,
             IsChecked = settings.Required || settings.Install,
@@ -449,6 +455,10 @@ public partial class MainWindow : Window, ISetupReporter
             ToolTip = settings.Winget is null ? null : $"Winget package: {settings.Winget}",
             Margin = new Thickness(0, 0, 20, 10),
         };
+
+        // Required installs are locked, but their winget package should still show on hover.
+        ToolTipService.SetShowOnDisabled(box, true);
+        return box;
     }
 
     // Creates one option checkbox.
@@ -540,6 +550,7 @@ public partial class MainWindow : Window, ISetupReporter
         BaseDirectoryBox.IsEnabled = enabled;
         ThemeToggle.IsEnabled = enabled;
         VerboseCheckBox.IsEnabled = enabled;
+        OptionsExpander.IsEnabled = enabled;
         OptionsPanel.IsEnabled = enabled;
         BranchComboBox.IsEnabled = enabled && BranchComboBox.Items.Count > 0;
     }

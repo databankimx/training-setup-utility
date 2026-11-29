@@ -4,13 +4,13 @@
 namespace TrainingSetup.Core.GitHub;
 
 /// <summary>
-/// Decides which branches the learner can choose from. Update branches made by bots are left out.
+/// Decides which branches the learner can choose from. Only main and dev are offered, so feature branches stay out of the list.
 /// </summary>
 public static class BranchFilter
 {
     #region Constants
-    // The branch name prefixes that are never offered. Dependabot opens its update branches under this prefix.
-    private static readonly string[] ExcludedPrefixes = ["dependabot/"];
+    // The only branches the learner can choose. Feature branches and bot branches are never offered.
+    private static readonly string[] AllowedBranches = ["main", "dev"];
     #endregion
 
     #region Public Methods
@@ -28,6 +28,6 @@ public static class BranchFilter
     /// <param name="branch">The branch name.</param>
     /// <returns><see langword="true"/> when the branch can be chosen; otherwise <see langword="false"/>.</returns>
     public static bool IsSelectable(string branch) =>
-        !ExcludedPrefixes.Any(prefix => branch.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        AllowedBranches.Contains(branch, StringComparer.OrdinalIgnoreCase);
     #endregion
 }

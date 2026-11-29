@@ -8,7 +8,8 @@
         MinHeight="420"
         WindowStartupLocation="CenterScreen"
         Icon="Resources/AppIcon.ico"
-        Loaded="Window_Loaded">
+        Loaded="Window_Loaded"
+        SizeChanged="Window_SizeChanged">
     <Window.Resources>
         <!-- Pill-shaped theme toggle, the same look as the lesson runner's. Checked means light. -->
         <Style x:Key="PillToggle" TargetType="ToggleButton">
@@ -93,7 +94,11 @@
             </StackPanel>
         </DockPanel>
 
-        <StackPanel Grid.Row="1" Margin="0,12,0,0">
+        <ScrollViewer x:Name="ControlsScroll"
+                      Grid.Row="1"
+                      Margin="0,12,0,0"
+                      VerticalScrollBarVisibility="Auto">
+        <StackPanel>
             <ComboBox x:Name="TutorialsComboBox"
                       Margin="0,0,0,12"
                       DisplayMemberPath="Name"
@@ -119,13 +124,20 @@
                       SelectionChanged="BranchComboBox_SelectionChanged" />
             <TextBlock x:Name="BranchWarningText" Margin="0,4,0,0" TextWrapping="Wrap" />
 
-            <!-- Options from the chosen branch's setup.json: one checkbox per install, and Run tests. -->
-            <TextBlock x:Name="OptionsLabel"
-                       Margin="0,8,0,4"
-                       TextWrapping="Wrap"
-                       Visibility="Collapsed"
-                       Text="Installs and options for this tutorial. Untick a tool to skip it. Required tools are always installed. Hover over a tool to see its winget package." />
-            <WrapPanel x:Name="OptionsPanel" Margin="0,0,0,0" />
+            <!-- Options from the chosen branch's setup.json. Hidden when there is no setup.json, and collapsible to give the output room. -->
+            <Expander x:Name="OptionsExpander"
+                      Header="Installs and options"
+                      IsExpanded="True"
+                      Margin="0,8,0,0"
+                      Visibility="Collapsed">
+                <StackPanel Margin="0,8,0,0">
+                    <TextBlock x:Name="OptionsLabel"
+                               Margin="0,0,0,8"
+                               TextWrapping="Wrap"
+                               Text="Untick a tool to skip it. Required tools are always installed. Hover over a tool to see its winget package." />
+                    <UniformGrid x:Name="OptionsPanel" Columns="2" />
+                </StackPanel>
+            </Expander>
 
             <TextBlock x:Name="ValidationText" Margin="0,8,0,0" TextWrapping="Wrap" />
 
@@ -142,6 +154,7 @@
                           ToolTip="Show the detailed messages that the scripts wrote to the log." />
             </StackPanel>
         </StackPanel>
+        </ScrollViewer>
 
         <!-- Output from the setup run, in colour. The same messages go to the run's log file. -->
         <RichTextBox x:Name="OutputBox"
