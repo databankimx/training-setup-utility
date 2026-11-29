@@ -15,7 +15,7 @@ namespace TrainingSetup.Core.Steps;
 /// Runs the steps section of a repository's setup.json, as the standard user, in order.
 /// </summary>
 /// <remarks>
-/// <c>command</c>, <c>write-file</c>, <c>npm</c>, <c>npm-run</c>, <c>python-venv</c>, <c>msbuild-restore</c>, <c>dotnet-build</c>, and <c>verify-hashes</c> steps run so far. Other step types are reported as warnings until their runners are added.
+/// <c>command</c>, <c>write-file</c>, <c>npm</c>, <c>npm-run</c>, <c>python-venv</c>, <c>msbuild-restore</c>, <c>dotnet-build</c>, <c>verify-hashes</c>, <c>copy</c>, and <c>check-variable</c> steps run so far. Other step types are reported as warnings until their runners are added.
 /// </remarks>
 public sealed class StepRunner
 {
@@ -128,6 +128,8 @@ public sealed class StepRunner
                     "msbuild-restore" => await RunMsBuildRestoreAsync(step, repoFolder, reporter, cancellationToken),
                     "dotnet-build" => await RunDotnetBuildAsync(step, repoFolder, reporter, cancellationToken),
                     "verify-hashes" => VerifyHashes(step, repoFolder),
+                    "copy" => CopyFile(step, repoFolder),
+                    "check-variable" => CheckVariable(step),
                     _ => ("warning", $"step type '{step.Type}' is not supported by this app yet"),
                 };
 
@@ -573,7 +575,7 @@ public sealed class StepRunner
         environment["Path"] = string.Join(";", folders.Append(Environment.GetEnvironmentVariable("Path") ?? string.Empty));
         var gate = new object();
         var result = await _runner.RunAsync(
-            new ProcessRequest(ResolveProgram(program, folders), arguments, folder, environment),
+            new ProcessRequest(ResolveProgram(program, folders, folder), arguments, folder, environment),
             line =>
             {
                 lock (gate)
@@ -645,18 +647,25 @@ public sealed class StepRunner
 
     // Windows looks up a program's name with this app's own PATH, not the PATH given to the program, so a program that is only
     // in a pathPrepend folder (such as MSYS2's cmake) is not found by name. This finds it in those folders first and returns its full path.
-    private static string ResolveProgram(string exe, IEnumerable<string> pathPrepend)
+    // A relative path with folders in it (such as .venv\Scripts\python.exe) is resolved against the step's folder here, because Windows
+    // would otherwise resolve it against this app's own folder, not the step's working directory.
+    private static string ResolveProgram(string exe, IEnumerable<string> pathPrepend, string folder)
     {
-        if (Path.IsPathRooted(exe) || exe.Contains('\\') || exe.Contains('/'))
+        if (Path.IsPathRooted(exe))
         {
             return exe;
         }
 
-        foreach (var folder in pathPrepend)
+        if (exe.Contains('\\') || exe.Contains('/'))
+        {
+            return Path.GetFullPath(Path.Combine(folder, exe));
+        }
+
+        foreach (var prepend in pathPrepend)
         {
             foreach (var candidate in new[] { exe, exe + ".exe", exe + ".cmd" })
             {
-                var full = Path.Combine(folder, candidate);
+                var full = Path.Combine(prepend, candidate);
                 if (File.Exists(full))
                 {
                     return full;
@@ -689,6 +698,55 @@ public sealed class StepRunner
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         File.WriteAllText(target, JsonSerializer.Serialize(step.Content.Value, WriteOptions));
         return ("ok", $"wrote {step.Path}");
+    }
+
+    // Copies a file to its destination, as the script did. With backup set, a destination that differs from the source is first kept
+    // as a copy named with a timestamp. The destination's folder is created when it is missing.
+    private static (string Status, string Detail) CopyFile(SetupStep step, string repoFolder)
+    {
+        if (string.IsNullOrWhiteSpace(step.Source) || string.IsNullOrWhiteSpace(step.Dest))
+        {
+            return ("failed", "the step needs a source and a dest");
+        }
+
+        var source = ResolveInside(repoFolder, step.Source);
+        var dest = ResolveInside(repoFolder, step.Dest);
+        if (!File.Exists(source))
+        {
+            return ("failed", $"{step.Source} is missing.");
+        }
+
+        if (step.Backup && File.Exists(dest) && !SameContent(source, dest))
+        {
+            File.Copy(dest, dest + ".backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), overwrite: false);
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+        File.Copy(source, dest, overwrite: true);
+        return ("ok", dest);
+    }
+
+    // Whether two files have the same bytes.
+    private static bool SameContent(string first, string second) =>
+        SHA256.HashData(File.ReadAllBytes(first)).SequenceEqual(SHA256.HashData(File.ReadAllBytes(second)));
+
+    // Warns when an environment variable is not set for the user or this process, as the script did. Nothing is changed.
+    private static (string Status, string Detail) CheckVariable(SetupStep step)
+    {
+        if (string.IsNullOrWhiteSpace(step.Variable))
+        {
+            return ("failed", "the step has no variable");
+        }
+
+        var value = Environment.GetEnvironmentVariable(step.Variable, EnvironmentVariableTarget.User);
+        if (string.IsNullOrEmpty(value))
+        {
+            value = Environment.GetEnvironmentVariable(step.Variable, EnvironmentVariableTarget.Process);
+        }
+
+        return string.IsNullOrEmpty(value)
+            ? ("warning", step.Message ?? $"The environment variable {step.Variable} isn't set.")
+            : ("ok", $"{step.Variable} is set");
     }
 
     // Returns the full path of a relative path, and refuses any path that leaves the repository folder.

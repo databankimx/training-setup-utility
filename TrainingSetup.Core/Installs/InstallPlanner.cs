@@ -30,6 +30,7 @@ public static class InstallPlanner
             ["msys2"] = "MSYS2",
             ["vcRuntime"] = "Visual C++ runtime",
             ["visualStudio"] = "Visual Studio",
+            ["buildTools"] = "C++ build tools",
         };
     #endregion
 
@@ -66,6 +67,12 @@ public static class InstallPlanner
             : KnownWingetIds.GetValueOrDefault(name);
 
         var displayName = KnownDisplayNames.GetValueOrDefault(name, name);
+
+        // The C++ build tools have no winget ID in setup.json. The script's Build Tools package is used, and the C++ toolset is checked first.
+        if (string.Equals(name, "buildTools", StringComparison.OrdinalIgnoreCase))
+        {
+            return new InstallItem(name, InstallKind.BuildTools, VisualStudioSetup.BuildToolsWingetId, settings.Extensions, DisplayName: displayName);
+        }
 
         if (wingetId is null)
         {

@@ -21,6 +21,11 @@ public enum InstallKind
     Maven,
 
     /// <summary>
+    /// The C++ build tools: the VC++ toolset is added to an existing Visual Studio, or Build Tools are installed with winget.
+    /// </summary>
+    BuildTools,
+
+    /// <summary>
     /// Visual Studio: installed with winget, with the workloads the tutorial uses passed to the Visual Studio installer.
     /// </summary>
     VisualStudio,

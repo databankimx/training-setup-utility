@@ -75,6 +75,24 @@ public sealed class InstallRunner
                 continue;
             }
 
+            if (item.Kind == InstallKind.BuildTools)
+            {
+                // Build Tools can take a long time with no output, so the learner is told before the wait starts.
+                reporter.Step($"Installing {name}, this can take a long time with no other output");
+                try
+                {
+                    await _visualStudio.ConfirmBuildToolsAsync(item, reporter, cancellationToken);
+                }
+                catch (DatabankException ex)
+                {
+                    reporter.Outcome(name, "failed", ex.Message);
+                    failures.Add(ex.Message);
+                }
+
+                RefreshPath();
+                continue;
+            }
+
             if (item.Kind == InstallKind.VisualStudio)
             {
                 // Visual Studio installs can take a long time with no output, so the learner is told before the wait starts.

@@ -249,7 +249,7 @@ public class StepRunnerTests
     [Test]
     public async Task RunAsync_UnsupportedStepType_IsWarningNotFailure()
     {
-        var step = new SetupStep { Name = "Copy files", Type = "copy", Source = "a", Dest = "b" };
+        var step = new SetupStep { Name = "Download files", Type = "download" };
         var reporter = new CollectingReporter();
 
         var failures = await new StepRunner(new FakeProcessRunner()).RunAsync(new[] { step }, _repo, Array.Empty<string>(), reporter);
@@ -257,7 +257,7 @@ public class StepRunnerTests
         Assert.Multiple(() =>
         {
             Assert.That(failures, Is.Empty);
-            Assert.That(reporter.Outcomes, Is.EqualTo(new[] { "Copy files:warning:step type 'copy' is not supported by this app yet" }));
+            Assert.That(reporter.Outcomes, Is.EqualTo(new[] { "Download files:warning:step type 'download' is not supported by this app yet" }));
         });
     }
 
@@ -529,6 +529,137 @@ public class StepRunnerTests
     }
 
     /// <summary>
+    /// Verifies that a command whose program is a relative path with folders, such as .venv\Scripts\python.exe, runs the file inside the step's folder.
+    /// </summary>
+    [Test]
+    public async Task RunAsync_CommandWithRelativeVenvProgram_RunsFileInsideStepFolder()
+    {
+        var runner = new FakeProcessRunner();
+        runner.Reply("-m pip", 0);
+        var step = new SetupStep
+        {
+            Name = "Lesson libraries",
+            Type = "command",
+            Exe = ".venv\\Scripts\\python.exe",
+            Args = ["-m", "pip"],
+        };
+
+        await new StepRunner(runner, jdkLocator: () => null).RunAsync(new[] { step }, _repo, Array.Empty<string>(), new CollectingReporter());
+
+        Assert.That(runner.Requests.Single().FileName, Is.EqualTo(Path.GetFullPath(Path.Combine(_repo, ".venv", "Scripts", "python.exe"))));
+    }
+
+    /// <summary>
+    /// Verifies that a copy step copies the file to its destination, creating the destination's folder.
+    /// </summary>
+    [Test]
+    public async Task RunAsync_CopyStep_CopiesFileAndCreatesFolder()
+    {
+        WriteRepoFile(Path.Combine("resources", "vscode", "settings.json"), "{}");
+        var step = new SetupStep { Name = "VS Code settings", Type = "copy", Source = "resources\\vscode\\settings.json", Dest = ".vscode\\settings.json" };
+        var reporter = new CollectingReporter();
+
+        var failures = await new StepRunner(new FakeProcessRunner(), jdkLocator: () => null).RunAsync(new[] { step }, _repo, Array.Empty<string>(), reporter);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(failures, Is.Empty);
+            Assert.That(File.ReadAllText(Path.Combine(_repo, ".vscode", "settings.json")), Is.EqualTo("{}"));
+            Assert.That(reporter.Outcomes.Single(), Does.StartWith("VS Code settings:ok:"));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that a copy with backup keeps the old destination as a timestamped backup when it differs from the source.
+    /// </summary>
+    [Test]
+    public async Task RunAsync_CopyStepWithBackup_KeepsOldDestinationWhenDifferent()
+    {
+        WriteRepoFile(Path.Combine("resources", "vscode", "settings.json"), "new");
+        WriteRepoFile(Path.Combine(".vscode", "settings.json"), "old");
+        var step = new SetupStep { Name = "VS Code settings", Type = "copy", Source = "resources\\vscode\\settings.json", Dest = ".vscode\\settings.json", Backup = true };
+
+        await new StepRunner(new FakeProcessRunner(), jdkLocator: () => null).RunAsync(new[] { step }, _repo, Array.Empty<string>(), new CollectingReporter());
+
+        var backup = Directory.GetFiles(Path.Combine(_repo, ".vscode"), "settings.json.backup-*").Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(File.ReadAllText(backup), Is.EqualTo("old"));
+            Assert.That(File.ReadAllText(Path.Combine(_repo, ".vscode", "settings.json")), Is.EqualTo("new"));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that a copy with backup makes no backup when the destination already matches the source.
+    /// </summary>
+    [Test]
+    public async Task RunAsync_CopyStepWithBackup_NoBackupWhenSame()
+    {
+        WriteRepoFile(Path.Combine("resources", "vscode", "settings.json"), "same");
+        WriteRepoFile(Path.Combine(".vscode", "settings.json"), "same");
+        var step = new SetupStep { Name = "VS Code settings", Type = "copy", Source = "resources\\vscode\\settings.json", Dest = ".vscode\\settings.json", Backup = true };
+
+        await new StepRunner(new FakeProcessRunner(), jdkLocator: () => null).RunAsync(new[] { step }, _repo, Array.Empty<string>(), new CollectingReporter());
+
+        Assert.That(Directory.GetFiles(Path.Combine(_repo, ".vscode"), "settings.json.backup-*"), Is.Empty);
+    }
+
+    /// <summary>
+    /// Verifies that a copy step whose source is missing fails and names the source.
+    /// </summary>
+    [Test]
+    public async Task RunAsync_CopyStepMissingSource_Fails()
+    {
+        var step = new SetupStep { Name = "VS Code settings", Type = "copy", Source = "resources\\vscode\\settings.json", Dest = ".vscode\\settings.json" };
+
+        var failures = await new StepRunner(new FakeProcessRunner(), jdkLocator: () => null).RunAsync(new[] { step }, _repo, Array.Empty<string>(), new CollectingReporter());
+
+        Assert.That(failures.Single(), Does.Contain("is missing"));
+    }
+
+    /// <summary>
+    /// Verifies that a check-variable step warns with its message when the variable is not set, and that the warning is not a failure.
+    /// </summary>
+    [Test]
+    public async Task RunAsync_CheckVariableUnset_WarnsWithMessage()
+    {
+        var variable = "TRAINING_TEST_UNSET_" + Guid.NewGuid().ToString("N");
+        var step = new SetupStep { Name = "GitHub token", Type = "check-variable", Variable = variable, Message = "custom message" };
+        var reporter = new CollectingReporter();
+
+        var failures = await new StepRunner(new FakeProcessRunner(), jdkLocator: () => null).RunAsync(new[] { step }, _repo, Array.Empty<string>(), reporter);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(failures, Is.Empty);
+            Assert.That(reporter.Outcomes.Single(), Is.EqualTo("GitHub token:warning:custom message"));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that a check-variable step is ok when the variable is set for this process.
+    /// </summary>
+    [Test]
+    public async Task RunAsync_CheckVariableSet_IsOk()
+    {
+        var variable = "TRAINING_TEST_SET_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable(variable, "x", EnvironmentVariableTarget.Process);
+        try
+        {
+            var step = new SetupStep { Name = "GitHub token", Type = "check-variable", Variable = variable };
+            var reporter = new CollectingReporter();
+
+            await new StepRunner(new FakeProcessRunner(), jdkLocator: () => null).RunAsync(new[] { step }, _repo, Array.Empty<string>(), reporter);
+
+            Assert.That(reporter.Outcomes.Single(), Is.EqualTo("GitHub token:ok:" + variable + " is set"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, null, EnvironmentVariableTarget.Process);
+        }
+    }
+
+    /// <summary>
     /// Verifies that a dotnet-build step builds each named project, found by its folder name.
     /// </summary>
     [Test]
@@ -677,6 +808,14 @@ public class StepRunnerTests
     #region Test Data
     // The npm.cmd the npm tests use. It does not need to exist, because the fake runner does not start it.
     private const string FakeNpm = @"C:\fake\nodejs\npm.cmd";
+
+    // Writes a file at a path relative to the tutorial folder, creating its folders.
+    private void WriteRepoFile(string relative, string content)
+    {
+        var full = Path.Combine(_repo, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, content);
+    }
 
     // Writes a file into resources\natives in the tutorial folder, with its approved hash in natives.sha256 beside it (the SHA-256 of "hello").
     // Returns the folder.
