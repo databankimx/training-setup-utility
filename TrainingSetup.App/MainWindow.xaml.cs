@@ -21,6 +21,7 @@ using TrainingSetup.Core.Parsing;
 using TrainingSetup.Core.Preflight;
 using TrainingSetup.Core.Processes;
 using TrainingSetup.Core.Reporting;
+using TrainingSetup.Core.Steps;
 using TrainingSetup.Core.Winget;
 #endregion
 
@@ -149,6 +150,11 @@ public partial class MainWindow : Window, ISetupReporter
     /// <param name="title">The stage title.</param>
     public void Stage(string title)
     {
+        if (OnUiThread(() => Stage(title)))
+        {
+            return;
+        }
+
         title.Info();
         Render(string.Empty, StepBrush);
         Render(title, StageBrush);
@@ -160,6 +166,11 @@ public partial class MainWindow : Window, ISetupReporter
     /// <param name="text">What the step is doing.</param>
     public void Step(string text)
     {
+        if (OnUiThread(() => Step(text)))
+        {
+            return;
+        }
+
         text.Info();
         Render("   " + text + " ...", StepBrush);
     }
@@ -170,6 +181,11 @@ public partial class MainWindow : Window, ISetupReporter
     /// <param name="text">The detail line.</param>
     public void Detail(string text)
     {
+        if (OnUiThread(() => Detail(text)))
+        {
+            return;
+        }
+
         text.Info();
         if (VerboseCheckBox.IsChecked == true)
         {
@@ -185,6 +201,11 @@ public partial class MainWindow : Window, ISetupReporter
     /// <param name="detail">More about the result. May be empty.</param>
     public void Outcome(string name, string status, string detail)
     {
+        if (OnUiThread(() => Outcome(name, status, detail)))
+        {
+            return;
+        }
+
         var line = $"{name}: {status} {detail}".TrimEnd();
         line.Info();
 
@@ -372,6 +393,27 @@ public partial class MainWindow : Window, ISetupReporter
                 {
                     InstallVsCodeContextMenu();
                 }
+
+                if (selected.Contains("msys2"))
+                {
+                    AddMsys2ToUserPath();
+                }
+            }
+
+            // The steps build and configure the tutorial. A step runs only when every install it requires was selected and is supported.
+            if (_config!.Steps.Count > 0)
+            {
+                Stage("Steps");
+                var satisfied = InstallPlanner.Plan(_config)
+                    .Where(item => selected.Contains(item.Name) && item.Kind != InstallKind.Unsupported)
+                    .Select(item => item.Name)
+                    .ToList();
+
+                var stepFailures = await new StepRunner(new ProcessRunner()).RunAsync(_config.Steps, folder, satisfied, this);
+                if (stepFailures.Count > 0)
+                {
+                    throw SetupExceptionFactory.Create(SetupErrorCode.StepFailed, "One or more steps failed. See the lines above.");
+                }
             }
 
             // Running the tests is not built yet, so a ticked Run tests box is reported rather than silently ignored.
@@ -449,7 +491,7 @@ public partial class MainWindow : Window, ISetupReporter
         try
         {
             var branches = BranchFilter.Selectable(await _github.GetBranchNamesAsync(Organization, repository.Name));
-            if (TutorialsComboBox.SelectedItem != repository)
+            if (!ReferenceEquals(TutorialsComboBox.SelectedItem, repository))
             {
                 return;
             }
@@ -509,7 +551,7 @@ public partial class MainWindow : Window, ISetupReporter
 
     // True when the repository and branch are still the ones the learner has chosen.
     private bool IsStillSelected(GitHubRepository repository, string branch) =>
-        TutorialsComboBox.SelectedItem == repository && BranchComboBox.SelectedItem as string == branch;
+        ReferenceEquals(TutorialsComboBox.SelectedItem, repository) && BranchComboBox.SelectedItem as string == branch;
 
     // Shows the label, one checkbox per install, and a Run tests checkbox. Required installs are ticked and locked.
     private void ShowOptions(SetupConfig config)
@@ -616,6 +658,30 @@ public partial class MainWindow : Window, ISetupReporter
         }
     }
 
+    // Adds MSYS2's compiler folder (ucrt64\bin) to the user PATH, so VS Code and its terminals can find gcc, cmake, and gdb. The old scripts did the same.
+    // Programs that were already running keep their old PATH, so VS Code must be restarted after this.
+    private void AddMsys2ToUserPath()
+    {
+        var root = _config!.Installs["msys2"].Root ?? @"C:\msys64";
+        var folder = Path.Combine(root, "ucrt64", "bin");
+        if (!Directory.Exists(folder))
+        {
+            Outcome("MSYS2 PATH", "warning", $"{folder} was not found, so it was not added to the PATH.");
+            return;
+        }
+
+        var user = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? string.Empty;
+        var entries = user.Split(';', StringSplitOptions.RemoveEmptyEntries).ToList();
+        var wanted = folder.TrimEnd('\\');
+        if (!entries.Any(entry => entry.TrimEnd('\\').Equals(wanted, StringComparison.OrdinalIgnoreCase)))
+        {
+            entries.Add(folder);
+            Environment.SetEnvironmentVariable("Path", string.Join(";", entries), EnvironmentVariableTarget.User);
+        }
+
+        Outcome("MSYS2 PATH", "ok", $"{folder} is on the user PATH. Restart VS Code to pick it up.");
+    }
+
     // Adds the machine and user PATH to this process, so a program installed just now can be found.
     private static void RefreshPath()
     {
@@ -649,6 +715,19 @@ public partial class MainWindow : Window, ISetupReporter
         Render(string.Empty, StepBrush);
         Render(DoneText, OkBrush);
         StatusText.Text = DoneText;
+    }
+
+    // The steps report from a background thread, because a program's output arrives there. WPF objects may only be used on the UI thread,
+    // so when the call comes from another thread, it is run on the UI thread instead. Returns true when it was handed over.
+    private bool OnUiThread(Action action)
+    {
+        if (Dispatcher.CheckAccess())
+        {
+            return false;
+        }
+
+        Dispatcher.Invoke(action);
+        return true;
     }
 
     // Adds one coloured line to the output.

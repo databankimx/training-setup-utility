@@ -17,6 +17,18 @@ public static class InstallPlanner
             ["vcRuntime"] = "Microsoft.VCRedist.2015+.x64",
             ["msys2"] = "MSYS2.MSYS2",
         };
+
+    // Product names shown to the learner, for the installs that have a clearer name than their setup.json key.
+    private static readonly IReadOnlyDictionary<string, string> KnownDisplayNames =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["git"] = "Git",
+            ["notepadPlusPlus"] = "Notepad++",
+            ["powershell7"] = "PowerShell 7",
+            ["vscode"] = "VS Code",
+            ["msys2"] = "MSYS2",
+            ["vcRuntime"] = "Visual C++ runtime",
+        };
     #endregion
 
     #region Public Methods
@@ -45,17 +57,19 @@ public static class InstallPlanner
             ? settings.Winget
             : KnownWingetIds.GetValueOrDefault(name);
 
+        var displayName = KnownDisplayNames.GetValueOrDefault(name, name);
+
         if (wingetId is null)
         {
-            return new InstallItem(name, InstallKind.Unsupported, null, settings.Extensions);
+            return new InstallItem(name, InstallKind.Unsupported, null, settings.Extensions, DisplayName: displayName);
         }
 
         if (!string.IsNullOrWhiteSpace(settings.Root))
         {
-            return new InstallItem(name, InstallKind.Msys2, wingetId, settings.Extensions, settings.Root, settings.Packages);
+            return new InstallItem(name, InstallKind.Msys2, wingetId, settings.Extensions, settings.Root, settings.Packages, displayName);
         }
 
-        return new InstallItem(name, InstallKind.Winget, wingetId, settings.Extensions);
+        return new InstallItem(name, InstallKind.Winget, wingetId, settings.Extensions, DisplayName: displayName);
     }
     #endregion
 }

@@ -60,29 +60,26 @@ public sealed class InstallRunner
         var failures = new List<string>();
         foreach (var item in items)
         {
+            var name = item.DisplayName ?? item.Name;
+
             if (item.Kind == InstallKind.Unsupported)
             {
-                reporter.Outcome(item.Name, "warning", "Not supported by this app yet. Install it by hand.");
+                reporter.Outcome(name, "warning", "not supported by this app yet. Install it by hand.");
                 continue;
             }
 
-            reporter.Step($"Installing {item.Name}");
+            reporter.Step($"Installing {name}");
             try
             {
-                if (item.Kind == InstallKind.Msys2)
-                {
-                    await InstallMsys2Async(item, cancellationToken);
-                }
-                else
-                {
-                    await _winget.InstallAsync(item.WingetId!, SetupErrorCode.InstallFailed, cancellationToken);
-                }
+                var installedNow = item.Kind == InstallKind.Msys2
+                    ? await InstallMsys2Async(item, reporter, cancellationToken)
+                    : await _winget.InstallAsync(item.WingetId!, SetupErrorCode.InstallFailed, cancellationToken);
 
-                reporter.Outcome(item.Name, "ok", "Installed, or already present");
+                reporter.Outcome(name, installedNow ? "ok" : "skipped", installedNow ? "installed" : "already installed");
             }
             catch (DatabankException ex)
             {
-                reporter.Outcome(item.Name, "failed", ex.Message);
+                reporter.Outcome(name, "failed", ex.Message);
                 failures.Add(ex.Message);
             }
 
@@ -122,7 +119,7 @@ public sealed class InstallRunner
 
                 if (result.ExitCode == 0)
                 {
-                    reporter.Outcome(extension, "ok", "Installed");
+                    reporter.Outcome(extension, "ok", "installed");
                 }
                 else
                 {
@@ -139,10 +136,10 @@ public sealed class InstallRunner
 
     #region Private Methods
     // Installs MSYS2 with winget, then installs its packages with pacman inside its own bash.
-    // pacman -Sy refreshes the package list first, because a fresh MSYS2 has none.
-    private async Task InstallMsys2Async(InstallItem item, CancellationToken cancellationToken)
+    // pacman -Sy refreshes the package list first, because a fresh MSYS2 has none. Returns whether winget installed MSYS2 in this call.
+    private async Task<bool> InstallMsys2Async(InstallItem item, ISetupReporter reporter, CancellationToken cancellationToken)
     {
-        await _winget.InstallAsync(item.WingetId!, SetupErrorCode.InstallFailed, cancellationToken);
+        var installedNow = await _winget.InstallAsync(item.WingetId!, SetupErrorCode.InstallFailed, cancellationToken);
 
         var bash = Path.Combine(item.Root!, "usr", "bin", "bash.exe");
         if (!File.Exists(bash))
@@ -153,7 +150,7 @@ public sealed class InstallRunner
         var packages = item.Packages ?? [];
         if (packages.Count == 0)
         {
-            return;
+            return installedNow;
         }
 
         var invalid = packages.FirstOrDefault(package => !PackageName.IsMatch(package));
@@ -162,14 +159,29 @@ public sealed class InstallRunner
             throw SetupExceptionFactory.Create(SetupErrorCode.SetupJsonInvalid, $"'{invalid}' is not a valid MSYS2 package name.");
         }
 
+        // pacman can take several minutes, so the learner is told up front, and its output is streamed as detail lines.
+        reporter.Step("Installing MSYS2 packages, this can take several minutes");
+        var gate = new object();
         var command = "pacman -Sy --needed --noconfirm " + string.Join(" ", packages);
-        var result = await _runner.RunAsync(new ProcessRequest(bash, new[] { "-lc", command }), null, cancellationToken);
+        var result = await _runner.RunAsync(
+            new ProcessRequest(bash, new[] { "-lc", command }),
+            line =>
+            {
+                lock (gate)
+                {
+                    reporter.Detail(line);
+                }
+            },
+            cancellationToken);
+
         if (result.ExitCode != 0)
         {
             throw SetupExceptionFactory.Create(
                 SetupErrorCode.InstallFailed,
                 $"pacman exited with {result.ExitCode} while installing the MSYS2 packages.");
         }
+
+        return installedNow;
     }
 
     // Rebuilds PATH from the machine and user values, so programs installed during this run can be found.

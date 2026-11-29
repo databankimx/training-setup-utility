@@ -41,16 +41,17 @@ public sealed class WingetInstaller
     /// <param name="packageId">The exact winget package ID, such as <c>Git.Git</c>.</param>
     /// <param name="failureCode">The setup error code to report if the install fails.</param>
     /// <param name="cancellationToken">Cancels the install.</param>
+    /// <returns>True when this call installed the package. False when it was already present.</returns>
     /// <exception cref="Databank.Models.DatabankException">
     /// winget is missing, or the install exits with a failure code.
     /// </exception>
-    public async Task InstallAsync(string packageId, SetupErrorCode failureCode, CancellationToken cancellationToken = default)
+    public async Task<bool> InstallAsync(string packageId, SetupErrorCode failureCode, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
 
         if (await IsInstalledAsync(packageId, cancellationToken))
         {
-            return;
+            return false;
         }
 
         var request = new ProcessRequest(
@@ -69,6 +70,9 @@ public sealed class WingetInstaller
                 failureCode,
                 $"winget install {packageId} failed with exit code {result.ExitCode}.");
         }
+
+        // winget reports a package it found already in place with its own exit code.
+        return result.ExitCode != AlreadyInstalledExitCode;
     }
     #endregion
 
@@ -91,7 +95,11 @@ public sealed class WingetInstaller
         }
         catch (Win32Exception ex)
         {
-            throw SetupExceptionFactory.Create(SetupErrorCode.WingetUnavailable, "winget was not found on this computer.", ex);
+            // The Windows reason is kept in the message, because "not found" is not always the cause.
+            throw SetupExceptionFactory.Create(
+                SetupErrorCode.WingetUnavailable,
+                $"winget could not be started: {ex.Message} (Windows error {ex.NativeErrorCode}).",
+                ex);
         }
     }
     #endregion

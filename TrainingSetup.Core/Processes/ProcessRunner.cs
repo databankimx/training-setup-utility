@@ -53,7 +53,9 @@ public sealed class ProcessRunner : IProcessRunner
         using var process = new Process { StartInfo = startInfo };
         var output = new StringBuilder();
         var outputLock = new object();
+        Exception? callbackError = null;
 
+        // Output arrives on a background thread. An exception thrown here would end the whole app, so it is kept and rethrown below.
         void OnData(string? line)
         {
             if (line is null)
@@ -66,7 +68,17 @@ public sealed class ProcessRunner : IProcessRunner
                 output.AppendLine(line);
             }
 
-            onOutputLine?.Invoke(line);
+            try
+            {
+                onOutputLine?.Invoke(line);
+            }
+            catch (Exception ex)
+            {
+                lock (outputLock)
+                {
+                    callbackError ??= ex;
+                }
+            }
         }
 
         process.OutputDataReceived += (_, e) => OnData(e.Data);
@@ -84,6 +96,11 @@ public sealed class ProcessRunner : IProcessRunner
         lock (outputLock)
         {
             text = output.ToString();
+        }
+
+        if (callbackError is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(callbackError).Throw();
         }
 
         return new ProcessResult(process.ExitCode, text);

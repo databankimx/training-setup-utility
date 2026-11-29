@@ -93,9 +93,11 @@ public sealed class PreflightService
                 ? null
                 : new PreflightFailure(SetupErrorCode.WingetUnavailable, $"winget --version failed with exit code {result.ExitCode}. {hint}");
         }
-        catch (Win32Exception)
+        catch (Win32Exception ex)
         {
-            return new PreflightFailure(SetupErrorCode.WingetUnavailable, $"winget was not found. {hint}");
+            return new PreflightFailure(
+                SetupErrorCode.WingetUnavailable,
+                $"winget could not be started: {ex.Message} (Windows error {ex.NativeErrorCode}). {hint}");
         }
     }
 

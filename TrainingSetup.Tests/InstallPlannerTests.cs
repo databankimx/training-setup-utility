@@ -91,6 +91,22 @@ public class InstallPlannerTests
 
         Assert.That(item.Extensions, Is.EqualTo(new[] { "ms-python.python" }));
     }
+
+    /// <summary>
+    /// Verifies that a known install is shown by its product name, and that an unknown one keeps its setup.json name.
+    /// </summary>
+    [Test]
+    public void Plan_KnownAndUnknownNames_ShowProductNameOrKey()
+    {
+        var config = SetupConfigParser.Parse(ConfigJson);
+        var items = InstallPlanner.Plan(config);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(items.Single(item => item.Name == "git").DisplayName, Is.EqualTo("Git"));
+            Assert.That(items.Single(item => item.Name == "mystery").DisplayName, Is.EqualTo("mystery"));
+        });
+    }
     #endregion
 
     #region Test Data
