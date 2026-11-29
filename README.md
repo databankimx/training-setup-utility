@@ -66,6 +66,8 @@ Namespace `TrainingSetup.Core.Preflight`. Checks the learner's choices before se
 
 * **BaseDirectoryReport.cs**: The result of a base directory check. It holds errors, which stop setup, and warnings, which setup can continue past.
 * **BaseDirectoryChecker.cs**: Checks the base directory. Errors cover a path that is not fully qualified, a drive that is not a local fixed disk, and too little free space. Warnings cover a long path with long paths disabled (over 150 characters), non-ASCII characters, and a path inside OneDrive.
+* **PreflightService.cs**: Runs the checks that must pass before setup changes anything: `winget --version` runs, `https://github.com/` answers, and the base directory accepts a test file. A base directory that does not exist yet passes, because the run creates it. Each check reports its outcome to the window, and any failure stops the run with its error code.
+* **PreflightFailure.cs**: One failed check, with its error code and the message for the learner.
 
 #### Git
 
@@ -116,6 +118,7 @@ NUnit tests for the Core project. Run them from Visual Studio's Test Explorer, o
 * **GitHubClientTests.cs**: Tests that every page of a repository list is followed, that repository flags and the default branch are mapped, that `setup.json` and branch names are read, and that a missing file and a rate limit are reported with the right codes.
 * **RepositoryListCacheTests.cs**: Tests that a fresh list is loaded, that a list older than 24 hours is ignored, that a list saved without default branches is ignored, and that a missing or unreadable cache file gives no list.
 * **BaseDirectoryCheckerTests.cs**: Tests that a valid path passes, and that a relative path, a non-local drive, and too little space are errors. It also checks that the long-path, non-ASCII, and OneDrive warnings appear.
+* **PreflightServiceTests.cs**: Tests that every check passes when winget, GitHub, and the base directory are fine, that a missing winget and an unreachable GitHub are reported with their error codes, and that a base directory that does not exist yet is not a failure.
 * **GitIdentityValidatorTests.cs**: Tests that a valid identity passes, and that a missing name and a missing or malformed email are reported.
 * **RepositorySyncPlannerTests.cs**: Tests each sync rule: a missing folder clones, a clean clone fast-forwards or switches branch, the origin is compared loosely, and each state that must stop setup throws a conflict.
 * **GitServiceTests.cs**: Tests the state readout for missing, clean, detached, changed, and ahead folders, that clone, fetch, fast-forward, and switch commands use the right arguments, and that the origin branch check finds present, missing, and failed branches.

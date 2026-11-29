@@ -278,6 +278,15 @@ public partial class MainWindow : Window, ISetupReporter
                 DateTimeOffset.Now);
             $"Setting up {repository.Name} on branch '{requested}' in {folder}.".Info();
 
+            Stage("Preflight");
+            var preflightFailures = await new PreflightService(new ProcessRunner()).RunAsync(baseDirectory, this);
+            if (preflightFailures.Count > 0)
+            {
+                throw SetupExceptionFactory.Create(
+                    preflightFailures[0].Code,
+                    string.Join(" ", preflightFailures.Select(failure => failure.Message)));
+            }
+
             Stage("Git");
             await EnsureGitAsync();
 
