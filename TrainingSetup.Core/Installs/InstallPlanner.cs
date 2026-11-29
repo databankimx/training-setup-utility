@@ -1,0 +1,52 @@
+#region Using Directives
+using TrainingSetup.Core.Models;
+#endregion
+
+namespace TrainingSetup.Core.Installs;
+
+/// <summary>
+/// Turns the installs in setup.json into the items the install pass runs.
+/// </summary>
+public static class InstallPlanner
+{
+    #region Constants
+    // winget IDs for installs whose setup.json entry has no winget value.
+    private static readonly IReadOnlyDictionary<string, string> KnownWingetIds =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["vcRuntime"] = "Microsoft.VCRedist.2015+.x64",
+        };
+    #endregion
+
+    #region Public Methods
+    /// <summary>
+    /// Returns one item for each install that is selected or required, in name order.
+    /// </summary>
+    /// <param name="config">The parsed setup.json.</param>
+    /// <returns>The items to run.</returns>
+    public static IReadOnlyList<InstallItem> Plan(SetupConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+
+        return config.Installs
+            .Where(pair => pair.Value.Install || pair.Value.Required)
+            .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => ToItem(pair.Key, pair.Value))
+            .ToList();
+    }
+    #endregion
+
+    #region Private Methods
+    // Uses the setup.json winget ID, or the known one, or marks the install unsupported.
+    private static InstallItem ToItem(string name, InstallSettings settings)
+    {
+        var wingetId = !string.IsNullOrWhiteSpace(settings.Winget)
+            ? settings.Winget
+            : KnownWingetIds.GetValueOrDefault(name);
+
+        return wingetId is null
+            ? new InstallItem(name, InstallKind.Unsupported, null, settings.Extensions)
+            : new InstallItem(name, InstallKind.Winget, wingetId, settings.Extensions);
+    }
+    #endregion
+}

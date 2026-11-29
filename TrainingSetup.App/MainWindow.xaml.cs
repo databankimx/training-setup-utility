@@ -13,6 +13,7 @@ using TrainingSetup.Core.Caching;
 using TrainingSetup.Core.Errors;
 using TrainingSetup.Core.Git;
 using TrainingSetup.Core.GitHub;
+using TrainingSetup.Core.Installs;
 using TrainingSetup.Core.Logging;
 using TrainingSetup.Core.Models;
 using TrainingSetup.Core.Parsing;
@@ -85,6 +86,9 @@ public partial class MainWindow : Window, ISetupReporter
 
     // Runs git. It is declared first, because the sync service below uses it.
     private readonly GitService _git = new(new ProcessRunner());
+
+    // Runs the VS Code extension installs of the chosen tutorial, as the standard user.
+    private readonly InstallRunner _installRunner = new(new ProcessRunner());
 
     // Syncs the tutorial folder with its branch on origin.
     private readonly RepositorySyncService _sync;
@@ -332,12 +336,56 @@ public partial class MainWindow : Window, ISetupReporter
                     "setup.json is missing from the tutorial folder.");
             }
 
+            var selected = SelectedInstalls();
+            if (selected.Count > 0)
+            {
+                Stage("Installs");
+                var reportPath = Path.Combine(baseDirectory, LogsFolderName, $"install-{DateTimeOffset.Now:yyyyMMdd-HHmmss}.jsonl");
+                Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
+
+                // The winget installs run in an elevated copy of the app. Its progress is replayed here as it happens.
+                var (fileName, leadingArguments) = ElevatedInstallLauncher.CurrentProgram();
+                var exitCode = await ElevatedInstallLauncher.RunAsync(
+                    fileName,
+                    leadingArguments,
+                    Path.Combine(folder, "setup.json"),
+                    reportPath,
+                    selected,
+                    this);
+                if (exitCode != 0)
+                {
+                    throw SetupExceptionFactory.Create(SetupErrorCode.InstallFailed, "One or more installs failed. See the lines above.");
+                }
+
+                Stage("Extensions");
+                var extensions = InstallPlanner.Plan(_config!)
+                    .Where(item => selected.Contains(item.Name))
+                    .SelectMany(item => item.Extensions)
+                    .ToList();
+                if (extensions.Count > 0)
+                {
+                    await _installRunner.InstallExtensionsAsync(extensions, this);
+                }
+            }
+
+            // Running the tests is not built yet, so a ticked Run tests box is reported rather than silently ignored.
+            if (RunTestsSelected())
+            {
+                Outcome("Run tests", "warning", "selected, but running the tests is not built yet");
+            }
+
             Outcome("Repository", "ok", $"branch '{used}' in {folder}");
         }
         catch (DatabankException ex)
         {
             ex.Message.Error();
             Outcome("Setup", "failed", ex.Message);
+        }
+        catch (Exception ex)
+        {
+            // Anything else is logged in full and shown as a failed setup, so the window stays open.
+            ex.ToString().Error();
+            Outcome("Setup", "failed", $"Unexpected error: {ex.Message}");
         }
         finally
         {

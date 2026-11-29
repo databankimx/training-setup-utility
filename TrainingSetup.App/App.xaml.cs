@@ -30,6 +30,13 @@ public partial class App : Application
     /// <param name="e">The startup arguments.</param>
     protected override void OnStartup(StartupEventArgs e)
     {
+        // The elevated install pass runs in a second copy of the app. It skips the lock and the window, or it would be blocked by the first copy.
+        if (e.Args.Length == 4 && e.Args[0] == "--install")
+        {
+            Shutdown(InstallMode.Run(e.Args[1], e.Args[2], e.Args[3]));
+            return;
+        }
+
         _instanceLock = new Mutex(true, InstanceLockName, out var createdNew);
         if (!createdNew)
         {
@@ -46,6 +53,7 @@ public partial class App : Application
 
         _ownsInstanceLock = true;
         base.OnStartup(e);
+        new MainWindow().Show();
     }
 
     /// <summary>
