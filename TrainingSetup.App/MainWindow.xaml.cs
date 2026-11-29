@@ -271,6 +271,18 @@ public partial class MainWindow : Window, ISetupReporter
 
         try
         {
+            if (!Directory.Exists(baseDirectory))
+            {
+                if (!ConfirmCreateBaseDirectory(baseDirectory))
+                {
+                    throw SetupExceptionFactory.Create(
+                        SetupErrorCode.BaseDirectoryInvalid,
+                        $"The base directory {baseDirectory} does not exist, and it was not created.");
+                }
+
+                Directory.CreateDirectory(baseDirectory);
+            }
+
             logPath = SetupLog.Start(
                 Path.Combine(AppContext.BaseDirectory, LoggingSettingsFileName),
                 Path.Combine(baseDirectory, LogsFolderName),
@@ -599,6 +611,15 @@ public partial class MainWindow : Window, ISetupReporter
             && BranchComboBox.SelectedItem is string
             && _config is not null;
     }
+
+    // Asks the learner whether to create the base directory when it does not exist yet.
+    private bool ConfirmCreateBaseDirectory(string path) =>
+        MessageBox.Show(
+            this,
+            $"The base directory does not exist:\n\n{path}\n\nCreate it?",
+            "Create folder",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question) == MessageBoxResult.Yes;
 
     // Asks the learner whether to use the default branch when the chosen branch is not on origin.
     private Task<bool> ConfirmDefaultBranch(string requested, string defaultBranch)
