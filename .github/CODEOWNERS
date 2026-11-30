@@ -1,0 +1,9 @@
+# Default owners for the entire repository.
+* @bbutler-databank @smclean-databank
+# CI/CD and repository automation.
+.github/ @bbutler-databank
+.github/workflows/ @bbutler-databank
+Directory.Build.props @bbutler-databank
+TrainingSetup.sln @bbutler-databank
+# Test suite ownership.
+TrainingSetup.Tests/ @bbutler-databank @smclean-databank

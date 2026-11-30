@@ -1,0 +1,6 @@
+# DataBank Standards Policy Configuration
+# See Custom-Dev-Developer-Guide.md for full rule documentation.
+#
+# This repository is a C# (.NET 10, WPF) application with NUnit tests. No paths
+# are currently excluded from standards enforcement. Add language-specific
+# excluded_globs here if that changes.

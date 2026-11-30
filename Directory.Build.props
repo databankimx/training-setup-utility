@@ -1,0 +1,16 @@
+<Project>
+
+  <!-- Shared build properties for every project in this solution. The version is set here, and is the version the executable reports. -->
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <Product>Tutorial Setup Utility</Product>
+    <Company>DataBank IMX (a KYOCERA Group Company)</Company>
+    <Authors>Scott McLean</Authors>
+    <Copyright>Copyright (c) 2026 DataBank IMX</Copyright>
+    <Description>Sets up the DataBank IMX public training tutorials on a learner's computer.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/databankimx/training-setup-utility</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+
+</Project>
