@@ -46,7 +46,6 @@ public class NuGetConfigWriterTests
 
         var document = XDocument.Load(_path);
         Assert.That(SourceValue(document, NuGetConfigWriter.NuGetOrgSourceName), Is.EqualTo(NuGetConfigWriter.NuGetOrgSourceUrl));
-        Assert.That(SourceValue(document, NuGetConfigWriter.FeedSourceName), Is.EqualTo(NuGetConfigWriter.FeedSourceUrl));
         Assert.That(SourceValue(document, NuGetConfigWriter.GitHubSourceName), Is.EqualTo(NuGetConfigWriter.GitHubSourceUrl));
 
         var credential = document.Root!.Element("packageSourceCredentials")!.Element("DataBank_x0020_GitHub")!;

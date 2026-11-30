@@ -27,16 +27,6 @@ public static class NuGetConfigWriter
     public const string NuGetOrgSourceUrl = "https://api.nuget.org/v3/index.json";
 
     /// <summary>
-    /// The DataBank package feed.
-    /// </summary>
-    public const string FeedSourceName = "DataBank Feed";
-
-    /// <summary>
-    /// The address of the DataBank package feed.
-    /// </summary>
-    public const string FeedSourceUrl = "https://software.databankcloud.com/baget/v3/index.json";
-
-    /// <summary>
     /// The DataBank GitHub Enterprise feed.
     /// </summary>
     public const string GitHubSourceName = "DataBank GitHub";
@@ -80,7 +70,6 @@ public static class NuGetConfigWriter
 
         var sources = Section(configuration, "packageSources");
         SetAdd(sources, NuGetOrgSourceName, NuGetOrgSourceUrl);
-        SetAdd(sources, FeedSourceName, FeedSourceUrl);
         SetAdd(sources, GitHubSourceName, GitHubSourceUrl);
 
         var credentials = Section(configuration, "packageSourceCredentials");
