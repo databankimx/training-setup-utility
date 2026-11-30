@@ -1,0 +1,33 @@
+version: 2
+updates:
+  # NuGet dependencies across the solution
+  - package-ecosystem: "nuget"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "csharp"
+    groups:
+      # Bundle low-risk minor/patch bumps into one PR; major bumps stay separate
+      nuget-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+  # GitHub Actions used in workflows
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "github-actions"
+    groups:
+      # Bundle all GitHub Actions updates into a single PR
+      github-actions:
+        patterns:
+          - "*"
