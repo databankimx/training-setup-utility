@@ -34,6 +34,51 @@ dotnet test .\TrainingSetup.sln -c Release
 * Visual Studio is started through its own `devenv.exe` with the solution, because the file association for `.sln` files is not reliable on every computer.
 * The app refreshes its PATH before it starts the IDE and lesson runner, so programs installed during the run are found.
 
+### Building a release
+
+* Install Inno Setup 6 on the build machine. It is used for the installer, and it must support the `ISCC.exe` command-line compiler.
+* Set the new version in `Directory.Build.props`, and add a line to the version history below.
+* Run `scripts\Build-Release.ps1` from the repository. The script publishes a self-contained Release build, signs `TrainingSetup.exe`, builds the installer, signs it, and then writes the ZIP and `SHA256SUMS.txt` to `artifacts`.
+* Each signature is checked before the script continues. If a signature fails, the script stops. Fix the signing problem and run the script again.
+* For a quick test build that is not signed, run `scripts\Build-Release.ps1 -SkipSigning`. Do not distribute an unsigned build.
+* Commit the version change, tag the commit `vX.Y.Z`, and push the tag. Create the GitHub release by hand, and attach the installer, the ZIP, and `SHA256SUMS.txt`.
+
+### Signing
+
+The release files are signed with the DataBank code-signing certificate, `C:\Certs\DBIMX.Sign.pfx`. Sign on the build machine, and keep the certificate and its password out of the repository.
+
+`scripts\Build-Release.ps1` signs `TrainingSetup.exe` and the installer for you, using the timestamp server `http://timestamp.digicert.com`. It finds `signtool.exe` in the Windows SDK, and it gets the certificate password in this order:
+
+* The PowerShell SecretStore entry named `NUGET_SIGN_PFX_PASSWORD`.
+* The `NUGET_SIGN_PFX_PASSWORD` environment variable, if it is set in the session.
+* A secure prompt.
+
+The password is never written to a file in the repository.
+
+#### Storing the password in the SecretStore (one time)
+
+The SecretStore encrypts the password with Windows DPAPI, so only your Windows account can read it. Run these once on the build machine:
+
+```pwsh
+Install-Module Microsoft.PowerShell.SecretManagement, Microsoft.PowerShell.SecretStore -Scope CurrentUser
+Register-SecretVault -Name LocalStore -ModuleName Microsoft.PowerShell.SecretStore -DefaultVault
+Set-Secret -Name NUGET_SIGN_PFX_PASSWORD -Secret (Read-Host -Prompt "Signing certificate password" -AsSecureString)
+```
+
+If you prefer not to store the password, leave it out of the SecretStore. The script prompts for it on each run.
+
+#### Checking a signature by hand
+
+The status must be `Valid`, and the signer must be DataBank IMX:
+
+```pwsh
+Get-AuthenticodeSignature "<FILE>" | Format-List Status, StatusMessage, SignerCertificate
+```
+
+#### Test builds
+
+* `scripts\Build-Release.ps1 -SkipSigning` builds everything without signing. The output is for testing only.
+
 ## Project Information
 
 * Author: [Scott McLean](mailto:smclean@databankimx.com)

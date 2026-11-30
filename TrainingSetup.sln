@@ -11,9 +11,11 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{35703ED8-FF90-4B56-A85E-FA3BD7DB7BFC}"
 	ProjectSection(SolutionItems) = preProject
 		.gitignore = .gitignore
+		scripts\Build-Release.ps1 = scripts\Build-Release.ps1
 		Directory.Build.props = Directory.Build.props
 		LICENSE = LICENSE
 		README.md = README.md
+		installer\TrainingSetupUtility.iss = installer\TrainingSetupUtility.iss
 		USER-GUIDE.md = USER-GUIDE.md
 	EndProjectSection
 EndProject

@@ -2,6 +2,15 @@
 
 This guide explains how to use the Tutorial Setup Utility to set up a DataBank IMX training tutorial on your computer. It is for learners. The steps are in order, and each one says what you should see.
 
+## Install
+
+There are two ways to get the utility:
+
+* **Installer:** run `TrainingSetupUtility-<version>-setup.exe`. It installs for your user account, so no administrator rights are needed. It adds a Start menu entry, and a desktop shortcut if you choose one.
+* **ZIP:** extract `TrainingSetupUtility-<version>.zip` to any folder, then run `TrainingSetup.exe` from it. Keep all the files together.
+
+Both are published on the releases page of the training-setup-utility repository on GitHub. Check the file's signature if you want to confirm it came from DataBank IMX: the signer shown in its Properties is DataBank IMX.
+
 ## Before you start
 
 * You need Windows 10 or Windows 11.
