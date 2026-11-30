@@ -10,12 +10,15 @@ using System.Windows.Media;
 using Databank.Extensions;
 using Databank.Models;
 using TrainingSetup.Core.Caching;
+using TrainingSetup.Core.Credentials;
 using TrainingSetup.Core.Errors;
 using TrainingSetup.Core.Git;
 using TrainingSetup.Core.GitHub;
 using TrainingSetup.Core.Installs;
 using TrainingSetup.Core.Integration;
+using TrainingSetup.Core.Launch;
 using TrainingSetup.Core.Logging;
+using TrainingSetup.Core.NuGet;
 using TrainingSetup.Core.Models;
 using TrainingSetup.Core.Parsing;
 using TrainingSetup.Core.Preflight;
@@ -112,6 +115,10 @@ public partial class MainWindow : Window, ISetupReporter
 
     // Whether a setup run is in progress. Only one run can start at a time.
     private bool _setupRunning;
+
+    // Whether the tutorial has an IDE or a lesson runner that setup can start. Read from its setup.json.
+    private bool _hasIdeLaunch;
+    private bool _hasRunnerLaunch;
     #endregion
 
     #region Constructors
@@ -225,6 +232,68 @@ public partial class MainWindow : Window, ISetupReporter
     #endregion
 
     #region Event Handlers
+    // Opens the Environment Setup menu above its button.
+    private void EnvironmentButton_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = EnvironmentButton.ContextMenu;
+        menu.PlacementTarget = EnvironmentButton;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
+        menu.IsOpen = true;
+    }
+
+    // Saves the NuGet feed's token as a user variable, then adds the DataBank feeds to the NuGet.Config in AppData that reads it.
+    private void NuGetFeedMenu_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new TokenWindow(
+            "NuGet feed",
+            "Enter the personal access token for the DataBank GitHub Enterprise NuGet feed. It is saved as the user environment variable "
+            + NuGetConfigWriter.PatVariable + ", and your NuGet.Config is set up to read it.")
+        {
+            Owner = this,
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            UserSettings.SetUserVariable(NuGetConfigWriter.PatVariable, dialog.Secret);
+            NuGetConfigWriter.EnsureDataBankFeeds(NuGetConfigWriter.DefaultPath);
+            StatusText.Text = "The NuGet feed is set up. Open a new terminal, or restart VS Code, so it sees " + NuGetConfigWriter.PatVariable + ".";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "The NuGet feed could not be set up: " + ex.Message;
+        }
+    }
+
+    // Saves the GitHub training token as a user variable, where training-python reads it.
+    private void GitHubTokenMenu_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new TokenWindow(
+            "GitHub training token",
+            "Enter your GitHub personal access token for the training tutorials. It is saved as the user environment variable "
+            + UserSettings.GitHubTrainingToken + ".")
+        {
+            Owner = this,
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        try
+        {
+            UserSettings.SetUserVariable(UserSettings.GitHubTrainingToken, dialog.Secret);
+            StatusText.Text = "The GitHub training token is saved. Open a new terminal, or restart VS Code, so it sees " + UserSettings.GitHubTrainingToken + ".";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "The GitHub training token could not be saved: " + ex.Message;
+        }
+    }
+
     // Loads the list when the window opens, using the saved copy if it is fresh.
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
@@ -416,6 +485,14 @@ public partial class MainWindow : Window, ISetupReporter
                 }
             }
 
+            if (LaunchIdeCheckBox.IsChecked == true || LaunchRunnerCheckBox.IsChecked == true)
+            {
+                Stage("Launch");
+                // Installs and the MSYS2 PATH change are in the user PATH now. Refresh this process so the launched IDE and runner inherit them.
+                RefreshPath();
+                LaunchTutorial(folder);
+            }
+
             Outcome("Repository", "ok", $"branch '{used}' in {folder}");
         }
         catch (DatabankException ex)
@@ -509,6 +586,7 @@ public partial class MainWindow : Window, ISetupReporter
         var repository = TutorialsComboBox.SelectedItem as GitHubRepository;
         var branch = BranchComboBox.SelectedItem as string;
         _config = null;
+        ShowLaunchOptions(null);
         OptionsPanel.Children.Clear();
         OptionsExpander.Visibility = Visibility.Collapsed;
         UpdateSetupButton();
@@ -530,6 +608,7 @@ public partial class MainWindow : Window, ISetupReporter
 
             _config = SetupConfigParser.Parse(text);
             ShowOptions(_config);
+            ShowLaunchOptions(_config);
             StatusText.Text = string.Empty;
         }
         catch (DatabankException ex)
@@ -686,6 +765,60 @@ public partial class MainWindow : Window, ISetupReporter
     }
 
     // Shows the summary of the run: the problems and warnings, the log file, and the Done line.
+    // Ticks the launch boxes that the tutorial can use. The lesson runner is ticked by default. A box is disabled when the tutorial has nothing to start.
+    private void ShowLaunchOptions(SetupConfig? config)
+    {
+        var launch = config?.Launch ?? new LaunchSettings();
+        _hasIdeLaunch = launch.Ide == TutorialLaunch.VsCode
+            || (launch.Ide == TutorialLaunch.VisualStudio && launch.Solution is not null);
+        _hasRunnerLaunch = launch.Kind != "none";
+
+        LaunchIdeCheckBox.IsEnabled = _hasIdeLaunch;
+        LaunchIdeCheckBox.IsChecked = false;
+        LaunchRunnerCheckBox.IsEnabled = _hasRunnerLaunch;
+        LaunchRunnerCheckBox.IsChecked = _hasRunnerLaunch;
+    }
+
+    // Starts the IDE and the lesson runner that the learner ticked. It runs only after the setup has succeeded. A launch that fails is a
+    // warning in the summary, because the setup itself has finished.
+    private void LaunchTutorial(string folder)
+    {
+        var launch = _config!.Launch ?? new LaunchSettings();
+        if (LaunchIdeCheckBox.IsChecked == true)
+        {
+            StartLaunch("IDE", () => TutorialLaunch.IdeRequest(
+                launch,
+                folder,
+                launch.Ide == TutorialLaunch.VisualStudio ? TutorialLaunch.FindDevenv() : null));
+        }
+
+        if (LaunchRunnerCheckBox.IsChecked == true)
+        {
+            StartLaunch("Lesson runner", () => TutorialLaunch.RunnerRequest(launch, folder));
+        }
+    }
+
+    // Starts one program from its request. A problem is shown as a warning in the output.
+    private void StartLaunch(string name, Func<LaunchRequest?> createRequest)
+    {
+        try
+        {
+            var request = createRequest();
+            if (request is null)
+            {
+                Outcome(name, "skipped", "nothing to start for this tutorial.");
+                return;
+            }
+
+            TutorialLaunch.Start(request);
+            Outcome(name, "ok", $"started {Path.GetFileName(request.FileName)}.");
+        }
+        catch (Exception ex)
+        {
+            Outcome(name, "warning", $"could not start: {ex.Message}");
+        }
+    }
+
     private void ShowSummary(string? logPath)
     {
         Stage("Summary");
@@ -744,6 +877,9 @@ public partial class MainWindow : Window, ISetupReporter
         GitNameBox.IsEnabled = enabled;
         GitEmailBox.IsEnabled = enabled;
         OptionsPanel.IsEnabled = enabled;
+        EnvironmentButton.IsEnabled = enabled;
+        LaunchIdeCheckBox.IsEnabled = enabled && _hasIdeLaunch;
+        LaunchRunnerCheckBox.IsEnabled = enabled && _hasRunnerLaunch;
         BranchComboBox.IsEnabled = enabled && BranchComboBox.Items.Count > 0;
     }
 

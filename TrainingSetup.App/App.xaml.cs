@@ -1,6 +1,8 @@
 #region Using Directives
 using System.Threading;
 using System.Windows;
+using TrainingSetup.App.Licensing;
+using TrainingSetup.Core.Agreement;
 #endregion
 
 namespace TrainingSetup.App;
@@ -53,7 +55,29 @@ public partial class App : Application
 
         _ownsInstanceLock = true;
         base.OnStartup(e);
-        new MainWindow().Show();
+
+        // The agreement window is the only window for a moment. With the default shutdown mode, closing it would end the app before the
+        // main window exists, so the app stays up until the main window is shown.
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+        // The utility runs only after the learner agrees to the license and responsibilities text. The agreement is kept, so the
+        // learner is asked again only when the text changes.
+        var agreements = new AgreementStore(AgreementStore.DefaultFolder);
+        if (!agreements.IsAccepted(AgreementText.Hash))
+        {
+            if (new AgreementWindow().ShowDialog() != true)
+            {
+                Shutdown();
+                return;
+            }
+
+            agreements.Accept(AgreementText.Hash, DateTimeOffset.Now);
+        }
+
+        var window = new MainWindow();
+        MainWindow = window;
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
+        window.Show();
     }
 
     /// <summary>

@@ -5,7 +5,8 @@ using System.Text.Json.Serialization;
 namespace TrainingSetup.Core.Models;
 
 /// <summary>
-/// The launch section of setup.json.
+/// The launch section of setup.json. Paths in <see cref="File"/>, <see cref="Main"/>, and <see cref="Solution"/> are relative to the
+/// repository root, as are <see cref="Folder"/> and <see cref="Exe"/> when they include a folder.
 /// </summary>
 public sealed class LaunchSettings
 {
@@ -29,9 +30,33 @@ public sealed class LaunchSettings
     public string? Folder { get; init; }
 
     /// <summary>
-    /// The file to launch, relative to <see cref="Folder"/>, when the kind takes one.
+    /// The Electron entry file for the <c>electron</c> kind. When it is not set, Electron opens the folder's package.json.
     /// </summary>
     [JsonPropertyName("main")]
     public string? Main { get; init; }
+
+    /// <summary>
+    /// The program for the <c>exe</c> kind.
+    /// </summary>
+    [JsonPropertyName("file")]
+    public string? File { get; init; }
+
+    /// <summary>
+    /// The program for the <c>command</c> kind.
+    /// </summary>
+    [JsonPropertyName("exe")]
+    public string? Exe { get; init; }
+
+    /// <summary>
+    /// The arguments for the <c>command</c> kind.
+    /// </summary>
+    [JsonPropertyName("args")]
+    public string[] Args { get; init; } = [];
+
+    /// <summary>
+    /// The Visual Studio solution to open when <see cref="Ide"/> is <c>visualstudio</c>.
+    /// </summary>
+    [JsonPropertyName("solution")]
+    public string? Solution { get; init; }
     #endregion
 }

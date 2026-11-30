@@ -174,18 +174,44 @@
 
             <TextBlock x:Name="ValidationText" Margin="0,8,0,0" TextWrapping="Wrap" />
 
-            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                <Button x:Name="SetupButton"
-                        Content="Set up tutorial"
-                        Padding="12,4"
-                        IsEnabled="False"
-                        Click="SetupButton_Click" />
-                <CheckBox x:Name="VerboseCheckBox"
-                          Content="Verbose"
-                          Margin="16,0,0,0"
-                          VerticalAlignment="Center"
-                          ToolTip="Show the detailed messages that the scripts wrote to the log." />
-            </StackPanel>
+            <Grid Margin="0,12,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="SetupButton"
+                            Content="Set up tutorial"
+                            Padding="12,4"
+                            IsEnabled="False"
+                            Click="SetupButton_Click" />
+                    <CheckBox x:Name="VerboseCheckBox"
+                              Content="Verbose"
+                              Margin="16,0,0,0"
+                              VerticalAlignment="Center"
+                              ToolTip="Show the detailed messages that the scripts wrote to the log." />
+                </StackPanel>
+
+                <!-- What to start when the setup succeeds. The lesson runner is ticked by default. -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Launch:" Margin="0,0,12,0" VerticalAlignment="Center" />
+                    <CheckBox x:Name="LaunchIdeCheckBox"
+                              HorizontalAlignment="Left"
+                              MinWidth="0"
+                              Content="IDE"
+                              VerticalAlignment="Center"
+                              ToolTip="Open the tutorial in its IDE when the setup succeeds." />
+                    <TextBlock Text="-" Margin="2,0,2,0" VerticalAlignment="Center" />
+                    <CheckBox x:Name="LaunchRunnerCheckBox"
+                              HorizontalAlignment="Left"
+                              MinWidth="0"
+                              Content="Lesson Runner"
+                              IsChecked="True"
+                              VerticalAlignment="Center"
+                              ToolTip="Start the tutorial's lesson runner when the setup succeeds." />
+                </StackPanel>
+            </Grid>
         </StackPanel>
         </ScrollViewer>
 
@@ -197,8 +223,32 @@
                      VerticalScrollBarVisibility="Auto"
                      FontFamily="Consolas" />
 
-        <TextBlock x:Name="StatusText"
-                   Grid.Row="3"
-                   TextWrapping="Wrap" />
+        <Grid Grid.Row="3">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock x:Name="StatusText"
+                       TextWrapping="Wrap"
+                       VerticalAlignment="Center" />
+
+            <!-- Environment Setup: the NuGet feed and the GitHub token. The button opens its menu upward. -->
+            <Button x:Name="EnvironmentButton"
+                    Grid.Column="1"
+                    Content="Environment Setup &#x25BE;"
+                    Padding="12,4"
+                    Margin="12,0,0,0"
+                    VerticalAlignment="Center"
+                    ToolTip="Set up the NuGet feed or save the GitHub training token"
+                    Click="EnvironmentButton_Click">
+                <Button.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="NuGet feed..." Click="NuGetFeedMenu_Click" />
+                        <MenuItem Header="GitHub token..." Click="GitHubTokenMenu_Click" />
+                    </ContextMenu>
+                </Button.ContextMenu>
+            </Button>
+        </Grid>
     </Grid>
 </Window>
